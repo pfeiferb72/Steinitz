@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build und Tests (JUnit 5, inkl. Perft-Regression)
+        run: mvn -B -ntp verify
+      - name: Perft(6) und Bench
+        shell: bash
+        run: |
+          java -jar target/steinitz.jar --perft 6
+          java -jar target/steinitz.jar --bench 8 1
+      - name: UCI-Rauchtest
+        shell: bash
+        run: printf 'uci\nisready\nposition startpos moves e2e4\ngo depth 8\n' | java -jar target/steinitz-engine.jar --uci | tee uci.log && grep -q '^bestmove' uci.log
+      - name: SMP-Messreihe (1/2/4/8 Threads)
+        if: matrix.os == 'ubuntu-latest'
+        run: java -jar target/steinitz.jar --smp 9 | tee smp-report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steinitz-${{ matrix.os }}
+          path: |
+            target/steinitz.jar
+            target/steinitz-engine.jar
+            smp-report.md

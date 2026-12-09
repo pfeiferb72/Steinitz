@@ -1,0 +1,1100 @@
+package at.steinitz.gui;
+
+import at.steinitz.Steinitz;
+import at.steinitz.book.PolyglotBook;
+import at.steinitz.core.Board;
+import at.steinitz.core.GameStatus;
+import at.steinitz.core.Move;
+import at.steinitz.core.Piece;
+import at.steinitz.core.San;
+import at.steinitz.egtb.Syzygy;
+import at.steinitz.egtb.Tablebase;
+import at.steinitz.eval.Network;
+import at.steinitz.io.Game;
+import at.steinitz.io.Pgn;
+import at.steinitz.search.Search;
+import at.steinitz.search.SearchInfo;
+import at.steinitz.search.SearchLimits;
+import at.steinitz.search.SearchListener;
+import at.steinitz.tools.Analysis;
+
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.MatteBorder;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Hauptfenster der STEINITZ-Oberfläche: Partie, Engine, Analyse, 2D/3D-Brett, Uhren, Zugliste,
+ * Bewertungsgraph, PGN/FEN, Werkzeuge (Partieanalyse, Turnier, RL-Training).
+ */
+public final class SteinitzApp {
+    enum Mode { HUMAN_ENGINE, ENGINE_ENGINE, HUMAN_HUMAN }
+    enum Tc { GAME, MOVE, DEPTH, NODES }
+
+    private JFrame frame;
+    private final Board2D board2d = new Board2D();
+    private final Board3D board3d = new Board3D();
+    private BoardComponent activeBoard = board2d;
+    private final JPanel boardCards = new JPanel(new CardLayout());
+    private final EvalGraph graph = new EvalGraph();
+    private final MoveTableModel moveModel = new MoveTableModel();
+    private final JTable moveTable = new JTable(moveModel);
+    private final JTextArea engineText = new JTextArea(7, 30);
+    private final JLabel status = new JLabel(" ");
+    private final JLabel engineStatus = new JLabel(" ");
+    private final ClockLabel whiteClock = new ClockLabel();
+    private final ClockLabel blackClock = new ClockLabel();
+    private final JTextField moveInput = new JTextField();
+    private JCheckBoxMenuItem analysisItem, threeDItem, darkItem;
+
+    // Partie- und Engine-Zustand
+    private Game game = new Game();
+    private Mode mode = Mode.HUMAN_ENGINE;
+    private int humanColor = Piece.WHITE;
+    private Tc tc = Tc.GAME;
+    private long baseMs = 5 * 60_000, incMs = 3_000, moveMs = 3_000, nodesLimit = 200_000;
+    private int depthLimit = 12;
+    private int eloWhite = Search.MAX_ELO, eloBlack = Search.MAX_ELO;
+    private final long[] clock = {baseMs, baseMs};
+    private boolean gameOver;
+    private String overReason;
+    private long lastTick;
+    private int searchToken;
+    private final Search engine = new Search(new at.steinitz.eval.Evaluator(), Theme.PREFS.getInt("hash", 256));
+    private final Search analyzer = new Search(engine.evaluator(), 64);
+    private boolean analysisMode;
+    private final Map<Integer, Integer> evals = new HashMap<>();
+    private final Map<Integer, String> annotations = new HashMap<>();
+    private PolyglotBook book;
+    private Syzygy syzygy;
+    private String netName;
+
+    public static void launch() {
+        SwingUtilities.invokeLater(() -> new SteinitzApp().start());
+    }
+
+    public static void main(String[] args) { launch(); }
+
+    // ------------------------------------------------------------------ Aufbau
+
+    private void start() {
+        try { UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName()); } catch (Exception ignored) { }
+        engine.setThreads(Theme.PREFS.getInt("threads", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)));
+        analyzer.setThreads(engine.threads());
+        analyzer.setMultiPv(Theme.PREFS.getInt("multipv", 3));
+        analyzer.setOwnBook(false);
+        loadPersistedResources();
+
+        frame = new JFrame("♚ STEINITZ – " + Theme.t("app.subtitle"));
+        frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+        frame.setIconImage(icon(64));
+        buildUi();
+        frame.setSize(1280, 860);
+        frame.setLocationByPlatform(true);
+        frame.setVisible(true);
+        new Timer(100, e -> tick()).start();
+        newGame(Mode.HUMAN_ENGINE, Piece.WHITE, null);
+        String shot = System.getProperty("steinitz.screenshot");
+        if (shot != null) screenshotDemo(shot);
+    }
+
+    private void buildUi() {
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(Theme.bg());
+        root.add(header(), BorderLayout.NORTH);
+
+        boardCards.add(board2d, "2d");
+        boardCards.add(board3d, "3d");
+        boardCards.setBorder(new EmptyBorder(10, 10, 10, 10));
+        boardCards.setBackground(Theme.bg());
+        for (BoardComponent b : new BoardComponent[]{board2d, board3d}) b.setMoveListener(this::onHumanMove);
+        root.add(boardCards, BorderLayout.CENTER);
+
+        JPanel side = new JPanel();
+        side.setLayout(new BoxLayout(side, BoxLayout.Y_AXIS));
+        side.setBackground(Theme.bg());
+        side.setBorder(new EmptyBorder(10, 0, 10, 12));
+        side.setPreferredSize(new Dimension(410, 600));
+
+        JPanel clocks = new JPanel(new GridLayout(1, 2, 8, 0));
+        clocks.setOpaque(false);
+        clocks.add(whiteClock);
+        clocks.add(blackClock);
+        clocks.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
+        side.add(clocks);
+        side.add(Box.createVerticalStrut(8));
+
+        moveTable.setFillsViewportHeight(true);
+        moveTable.setRowHeight(Math.round(24 * Theme.fontScale));
+        moveTable.setFont(Theme.font(Font.PLAIN, 14));
+        moveTable.setShowGrid(false);
+        moveTable.setCellSelectionEnabled(true);
+        moveTable.setTableHeader(null);
+        moveTable.getColumnModel().getColumn(0).setMaxWidth(50);
+        moveTable.setDefaultRenderer(Object.class, new MoveRenderer());
+        moveTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                int r = moveTable.rowAtPoint(e.getPoint()), c = moveTable.columnAtPoint(e.getPoint());
+                int ply = moveModel.plyAt(r, c);
+                if (ply >= 0) navigate(ply + 1);
+            }
+        });
+        JScrollPane moveScroll = new JScrollPane(moveTable);
+        side.add(card(Theme.t("label.moves"), moveScroll, 1.0));
+
+        moveInput.setToolTipText(Theme.t("label.enterMove"));
+        moveInput.addActionListener(e -> typedMove());
+        moveInput.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        side.add(Box.createVerticalStrut(6));
+        JPanel inputRow = new JPanel(new BorderLayout(6, 0));
+        inputRow.setOpaque(false);
+        JLabel il = new JLabel(Theme.t("label.enterMove"));
+        il.setForeground(Theme.muted());
+        inputRow.add(il, BorderLayout.WEST);
+        inputRow.add(moveInput, BorderLayout.CENTER);
+        inputRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        side.add(inputRow);
+        side.add(Box.createVerticalStrut(8));
+
+        engineText.setEditable(false);
+        engineText.setLineWrap(true);
+        engineText.setWrapStyleWord(true);
+        engineText.setFont(Theme.mono(12));
+        JPanel engineBox = new JPanel(new BorderLayout());
+        engineBox.setOpaque(false);
+        engineStatus.setFont(Theme.font(Font.BOLD, 13));
+        engineStatus.setForeground(Theme.accent());
+        engineBox.add(engineStatus, BorderLayout.NORTH);
+        engineBox.add(new JScrollPane(engineText), BorderLayout.CENTER);
+        side.add(card(Theme.t("label.engine"), engineBox, 0.6));
+        side.add(Box.createVerticalStrut(8));
+        graph.setOnSelect(this::navigate);
+        side.add(card(Theme.t("label.eval"), graph, 0.0));
+        for (Component c : side.getComponents()) if (c instanceof JComponent jc) jc.setAlignmentX(Component.LEFT_ALIGNMENT);
+        root.add(side, BorderLayout.EAST);
+
+        status.setBorder(new EmptyBorder(6, 12, 6, 12));
+        status.setFont(Theme.font(Font.PLAIN, 12));
+        status.setForeground(Theme.muted());
+        JPanel south = new JPanel(new BorderLayout());
+        south.setBackground(Theme.panel());
+        south.setBorder(new MatteBorder(1, 0, 0, 0, Theme.border()));
+        south.add(status, BorderLayout.CENTER);
+        root.add(south, BorderLayout.SOUTH);
+
+        frame.setJMenuBar(menus());
+        frame.setContentPane(root);
+        styleTree(root);
+    }
+
+    private JComponent header() {
+        JPanel h = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0;
+                g.setColor(Theme.dark ? new Color(0x12, 0x0F, 0x0D) : new Color(0x2B, 0x22, 0x1C));
+                g.fillRect(0, 0, getWidth(), getHeight());
+                // Rot-Weiß-Rot-Akzent
+                int y = getHeight() - 4;
+                int w3 = getWidth() / 3;
+                g.setColor(Theme.AUSTRIA_RED); g.fillRect(0, y, w3, 4);
+                g.setColor(Color.WHITE); g.fillRect(w3, y, w3, 4);
+                g.setColor(Theme.AUSTRIA_RED); g.fillRect(2 * w3, y, getWidth() - 2 * w3, 4);
+            }
+        };
+        h.setBorder(new EmptyBorder(10, 18, 12, 18));
+        JLabel title = new JLabel("♚  S T E I N I T Z");
+        title.setFont(Theme.font(Font.BOLD, 24));
+        title.setForeground(new Color(0xF3, 0xEA, 0xDA));
+        JLabel sub = new JLabel(Theme.t("app.subtitle") + "  ·  " + Theme.t("app.tagline"));
+        sub.setFont(Theme.font(Font.ITALIC, 13));
+        sub.setForeground(new Color(0xC9, 0xB5, 0x92));
+        JPanel left = new JPanel(new GridLayout(2, 1));
+        left.setOpaque(false);
+        left.add(title);
+        left.add(sub);
+        JLabel est = new JLabel("EST. 2026 · AUSTRIA");
+        est.setFont(Theme.font(Font.BOLD, 12));
+        est.setForeground(new Color(0xC9, 0xB5, 0x92));
+        h.add(left, BorderLayout.WEST);
+        h.add(est, BorderLayout.EAST);
+        return h;
+    }
+
+    private JComponent card(String title, JComponent content, double weight) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(Theme.panel());
+        p.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(1, 1, 1, 1, Theme.border()), new EmptyBorder(6, 8, 8, 8)));
+        JLabel t = new JLabel(title.toUpperCase());
+        t.setFont(Theme.font(Font.BOLD, 11));
+        t.setForeground(Theme.muted());
+        t.setBorder(new EmptyBorder(0, 0, 4, 0));
+        p.add(t, BorderLayout.NORTH);
+        p.add(content, BorderLayout.CENTER);
+        if (weight == 0) p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 140));
+        p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return p;
+    }
+
+    private void styleTree(Component c) {
+        if (c instanceof JTable || c instanceof JTextArea || c instanceof JTextField || c instanceof JList) {
+            c.setBackground(Theme.panel());
+            c.setForeground(Theme.text());
+            if (c instanceof JTextField tf) tf.setCaretColor(Theme.text());
+        }
+        if (c instanceof JScrollPane sp) {
+            sp.setBorder(BorderFactory.createEmptyBorder());
+            sp.getViewport().setBackground(Theme.panel());
+        }
+        if (c instanceof Container ct) for (Component ch : ct.getComponents()) styleTree(ch);
+    }
+
+    private JMenuBar menus() {
+        JMenuBar mb = new JMenuBar();
+        int ctrl = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        JMenu g = new JMenu(Theme.t("menu.game"));
+        g.add(item(Theme.t("game.new"), KeyStroke.getKeyStroke(KeyEvent.VK_N, ctrl), e -> newGameDialog()));
+        g.addSeparator();
+        g.add(item(Theme.t("game.loadPgn"), KeyStroke.getKeyStroke(KeyEvent.VK_O, ctrl), e -> loadPgn()));
+        g.add(item(Theme.t("game.savePgn"), KeyStroke.getKeyStroke(KeyEvent.VK_S, ctrl), e -> savePgn()));
+        g.add(item(Theme.t("game.copyPgn"), null, e -> copy(Pgn.write(game))));
+        g.add(item(Theme.t("game.copyFen"), KeyStroke.getKeyStroke(KeyEvent.VK_C, ctrl | InputEvent.SHIFT_DOWN_MASK), e -> copy(game.board().fen())));
+        g.add(item(Theme.t("game.pasteFen"), KeyStroke.getKeyStroke(KeyEvent.VK_V, ctrl | InputEvent.SHIFT_DOWN_MASK), e -> pasteFen()));
+        g.addSeparator();
+        g.add(item(Theme.t("game.first"), KeyStroke.getKeyStroke(KeyEvent.VK_HOME, 0), e -> navigate(0)));
+        g.add(item(Theme.t("game.undo"), KeyStroke.getKeyStroke(KeyEvent.VK_Z, ctrl), e -> undo()));
+        g.add(item(Theme.t("game.redo"), KeyStroke.getKeyStroke(KeyEvent.VK_Y, ctrl), e -> redo()));
+        g.add(item(Theme.t("game.last"), KeyStroke.getKeyStroke(KeyEvent.VK_END, 0), e -> navigate(game.length())));
+        g.addSeparator();
+        g.add(item(Theme.t("game.resign"), null, e -> resign()));
+        g.add(item(Theme.t("game.quit"), KeyStroke.getKeyStroke(KeyEvent.VK_Q, ctrl), e -> System.exit(0)));
+        mb.add(g);
+
+        JMenu v = new JMenu(Theme.t("menu.view"));
+        v.add(item(Theme.t("view.flip"), KeyStroke.getKeyStroke(KeyEvent.VK_F, ctrl), e -> flip()));
+        threeDItem = new JCheckBoxMenuItem(Theme.t("view.3d"));
+        threeDItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_3, ctrl));
+        threeDItem.addActionListener(e -> set3d(threeDItem.isSelected()));
+        v.add(threeDItem);
+        darkItem = new JCheckBoxMenuItem(Theme.t("view.dark"), Theme.dark);
+        darkItem.addActionListener(e -> { Theme.dark = darkItem.isSelected(); Theme.save(); rebuild(); });
+        v.add(darkItem);
+        v.add(item(Theme.t("view.zoomIn"), KeyStroke.getKeyStroke(KeyEvent.VK_PLUS, ctrl), e -> { Theme.fontScale = Math.min(2f, Theme.fontScale + 0.1f); Theme.save(); rebuild(); }));
+        v.add(item(Theme.t("view.zoomOut"), KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, ctrl), e -> { Theme.fontScale = Math.max(0.8f, Theme.fontScale - 0.1f); Theme.save(); rebuild(); }));
+        JMenu lang = new JMenu(Theme.t("view.language"));
+        lang.add(item("Deutsch", null, e -> { Theme.setLanguage("de"); rebuild(); }));
+        lang.add(item("English", null, e -> { Theme.setLanguage("en"); rebuild(); }));
+        v.add(lang);
+        mb.add(v);
+
+        JMenu en = new JMenu(Theme.t("menu.engine"));
+        analysisItem = new JCheckBoxMenuItem(Theme.t("engine.analysis"));
+        analysisItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_A, ctrl | InputEvent.SHIFT_DOWN_MASK));
+        analysisItem.addActionListener(e -> setAnalysis(analysisItem.isSelected()));
+        en.add(analysisItem);
+        en.add(item(Theme.t("engine.moveNow"), KeyStroke.getKeyStroke(KeyEvent.VK_M, ctrl), e -> moveNow()));
+        en.addSeparator();
+        en.add(item(Theme.t("engine.settings"), null, e -> settingsDialog()));
+        en.add(item(Theme.t("engine.loadBook"), null, e -> chooseBook()));
+        en.add(item(Theme.t("engine.loadSyzygy"), null, e -> chooseSyzygy()));
+        en.add(item(Theme.t("engine.loadNet"), null, e -> chooseNet()));
+        en.add(item(Theme.t("engine.unloadNet"), null, e -> { setNetwork(null, null); Theme.PREFS.remove("net"); }));
+        mb.add(en);
+
+        JMenu tools = new JMenu(Theme.t("menu.tools"));
+        tools.add(item(Theme.t("tools.analyzeGame"), null, e -> analyzeGame()));
+        tools.add(item(Theme.t("tools.match"), null, e -> new Dialogs.MatchDialog(frame).setVisible(true)));
+        tools.add(item(Theme.t("tools.train"), null, e -> new Dialogs.TrainingDialog(frame, this::setNetworkFromFile).setVisible(true)));
+        mb.add(tools);
+
+        JMenu help = new JMenu(Theme.t("menu.help"));
+        help.add(item(Theme.t("help.keys"), null, e -> JOptionPane.showMessageDialog(frame, Theme.t("keys.text"), Theme.t("help.keys"), JOptionPane.INFORMATION_MESSAGE)));
+        help.add(item(Theme.t("help.about"), null, e -> about()));
+        mb.add(help);
+        return mb;
+    }
+
+    private JMenuItem item(String text, KeyStroke ks, java.awt.event.ActionListener al) {
+        JMenuItem i = new JMenuItem(text);
+        if (ks != null) i.setAccelerator(ks);
+        i.addActionListener(al);
+        return i;
+    }
+
+    private void rebuild() {
+        boolean was3d = activeBoard == board3d;
+        frame.getContentPane().removeAll();
+        boardCards.removeAll();
+        buildUi();
+        set3d(was3d);
+        threeDItem.setSelected(was3d);
+        analysisItem.setSelected(analysisMode);
+        frame.setTitle("♚ STEINITZ – " + Theme.t("app.subtitle"));
+        frame.revalidate();
+        frame.repaint();
+        refresh();
+    }
+
+    private static Image icon(int size) {
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(0x2B, 0x22, 0x1C));
+        g.fillRoundRect(0, 0, size, size, size / 4, size / 4);
+        g.setColor(Theme.AUSTRIA_RED);
+        g.fillRect(0, size - size / 8, size, size / 8);
+        PieceRenderer.draw(g, Piece.make(Piece.WHITE, Piece.KING), size * 0.08, size * 0.02, size * 0.84);
+        g.dispose();
+        return img;
+    }
+
+    // ------------------------------------------------------------------ Ressourcen
+
+    private void loadPersistedResources() {
+        String b = Theme.PREFS.get("book", null);
+        if (b != null && new File(b).isFile()) {
+            try { setBook(PolyglotBook.open(Path.of(b))); } catch (Exception e) { status("Buch: " + e.getMessage()); }
+        }
+        String s = Theme.PREFS.get("syzygy", null);
+        if (s != null && new File(s).isDirectory()) {
+            try { setSyzygy(Syzygy.open(s)); } catch (Exception e) { status("Syzygy: " + e.getMessage()); }
+        }
+        String n = Theme.PREFS.get("net", null);
+        if (n != null && new File(n).isFile()) setNetworkFromFile(Path.of(n));
+    }
+
+    private void setBook(PolyglotBook b) {
+        book = b;
+        engine.setBook(b);
+        engine.setOwnBook(b != null);
+    }
+
+    private void setSyzygy(Syzygy s) {
+        syzygy = s;
+        engine.setTablebase(s);
+        analyzer.setTablebase(s);
+    }
+
+    void setNetworkFromFile(Path p) {
+        try {
+            setNetwork(Network.load(p.toFile()), p.getFileName().toString());
+            Theme.PREFS.put("net", p.toAbsolutePath().toString());
+        } catch (Exception e) {
+            error(e);
+        }
+    }
+
+    private void setNetwork(Network n, String name) {
+        stopEngines();
+        engine.evaluator().setNetwork(n);
+        engine.clearHash();
+        analyzer.clearHash();
+        netName = name;
+        refresh();
+    }
+
+    // ------------------------------------------------------------------ Partiesteuerung
+
+    private void newGame(Mode m, int human, String fen) {
+        stopEngines();
+        mode = m;
+        humanColor = human;
+        game = fen == null || fen.isBlank() ? new Game() : Game.fromFen(fen.trim());
+        String engName = Steinitz.NAME;
+        game.tags.put("Event", "Steinitz GUI");
+        game.tags.put("Site", "Steinitz");
+        switch (m) {
+            case HUMAN_ENGINE -> {
+                game.tags.put("White", human == Piece.WHITE ? playerName() : engName + eloSuffix(eloWhite, eloBlack, Piece.WHITE));
+                game.tags.put("Black", human == Piece.BLACK ? playerName() : engName + eloSuffix(eloWhite, eloBlack, Piece.BLACK));
+            }
+            case ENGINE_ENGINE -> {
+                game.tags.put("White", engName + eloSuffix(eloWhite, eloBlack, Piece.WHITE));
+                game.tags.put("Black", engName + eloSuffix(eloWhite, eloBlack, Piece.BLACK));
+            }
+            case HUMAN_HUMAN -> {
+                game.tags.put("White", Theme.t("label.white"));
+                game.tags.put("Black", Theme.t("label.black"));
+            }
+        }
+        if (tc == Tc.GAME) game.tags.put("TimeControl", baseMs / 1000 + "+" + incMs / 1000);
+        clock[0] = clock[1] = baseMs;
+        gameOver = false;
+        overReason = null;
+        evals.clear();
+        annotations.clear();
+        engine.newGame();
+        lastTick = System.currentTimeMillis();
+        board2d.setFlipped(m == Mode.HUMAN_ENGINE && human == Piece.BLACK);
+        board3d.setFlipped(board2d.isFlipped());
+        refresh();
+        maybeEngineMove();
+    }
+
+    private static String eloSuffix(int ew, int eb, int side) {
+        int e = side == Piece.WHITE ? ew : eb;
+        return e < Search.MAX_ELO ? " (Elo " + e + ")" : "";
+    }
+
+    private static String playerName() { return System.getProperty("user.name", "Spieler"); }
+
+    private boolean isEngineTurn() {
+        if (gameOver || analysisMode || game.cursor() != game.length()) return false;
+        int side = game.board().side;
+        return mode == Mode.ENGINE_ENGINE || (mode == Mode.HUMAN_ENGINE && side != humanColor);
+    }
+
+    private boolean isHumanTurn() {
+        if (gameOver && !analysisMode) return game.cursor() != game.length();
+        if (analysisMode || mode == Mode.HUMAN_HUMAN) return true;
+        if (game.cursor() != game.length()) return true;
+        return mode == Mode.HUMAN_ENGINE && game.board().side == humanColor;
+    }
+
+    private void onHumanMove(int from, int to) {
+        if (!isHumanTurn()) return;
+        Board b = game.board();
+        List<Integer> cands = new ArrayList<>();
+        for (int m : b.legalMoves()) if (Move.from(m) == from && Move.to(m) == to) cands.add(m);
+        if (cands.isEmpty()) { status(Theme.t("msg.illegal")); return; }
+        int move = cands.get(0);
+        if (cands.size() > 1) {
+            String[] opts = {"♛", "♜", "♝", "♞"};
+            int[] types = {Piece.QUEEN, Piece.ROOK, Piece.BISHOP, Piece.KNIGHT};
+            int choice = JOptionPane.showOptionDialog(frame, Theme.t("msg.promotion"), Theme.t("msg.promotion"),
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+            if (choice < 0) return;
+            for (int m : cands) if (Move.promo(m) == types[choice]) move = m;
+        }
+        playMove(move, null);
+    }
+
+    private void typedMove() {
+        String t = moveInput.getText().trim();
+        if (t.isEmpty() || !isHumanTurn()) return;
+        int m = San.parse(game.board(), t);
+        if (m == Move.NONE) {
+            status(Theme.t("msg.illegal") + ": " + t);
+            Toolkit.getDefaultToolkit().beep();
+            return;
+        }
+        moveInput.setText("");
+        playMove(m, null);
+    }
+
+    private void playMove(int move, Integer evalWhite) {
+        boolean wasAtEnd = game.cursor() == game.length();
+        if (!wasAtEnd && gameOver) { gameOver = false; overReason = null; }
+        int side = game.board().side;
+        if (tc == Tc.GAME && wasAtEnd && !analysisMode) clock[side] += incMs;
+        game.play(move);
+        if (evalWhite != null) evals.put(game.length(), evalWhite);
+        annotations.remove(game.length() - 1);
+        checkGameOver();
+        refresh();
+        if (analysisMode) startAnalysis();
+        else maybeEngineMove();
+    }
+
+    private void checkGameOver() {
+        GameStatus st = game.status();
+        if (st.isOver() && game.cursor() == game.length()) {
+            gameOver = true;
+            overReason = Theme.lang().equals("de") ? st.describeDe() : st.describeEn();
+        }
+    }
+
+    private void maybeEngineMove() {
+        if (!isEngineTurn()) return;
+        int token = ++searchToken;
+        Board b = game.board();
+        int side = b.side;
+        int elo = side == Piece.WHITE ? eloWhite : eloBlack;
+        engine.setLimitStrength(elo < Search.MAX_ELO);
+        engine.setElo(elo);
+        SearchLimits l = new SearchLimits();
+        switch (tc) {
+            case GAME -> { l.wtime = clock[0]; l.btime = clock[1]; l.winc = incMs; l.binc = incMs; }
+            case MOVE -> l.movetime = moveMs;
+            case DEPTH -> l.depth = depthLimit;
+            case NODES -> l.nodes = nodesLimit;
+        }
+        engineStatus.setText("⚙ " + Theme.t("label.engine") + " …");
+        engine.start(b, l, new SearchListener() {
+            @Override public void onInfo(SearchInfo info) {
+                SwingUtilities.invokeLater(() -> { if (token == searchToken) showInfo(b, List.of(info), false); });
+            }
+            @Override public void onString(String s) {
+                SwingUtilities.invokeLater(() -> { if (token == searchToken) engineStatus.setText(s); });
+            }
+            @Override public void onBestMove(int best, int ponder) {
+                Search.SearchResult r = engine.lastResult();
+                SwingUtilities.invokeLater(() -> {
+                    if (token != searchToken || best == Move.NONE) return;
+                    Integer ev = r != null && r.depth() > 0 ? (side == Piece.WHITE ? r.score() : -r.score()) : null;
+                    if (ev != null) ev = Math.max(-3000, Math.min(3000, ev));
+                    if (mode == Mode.ENGINE_ENGINE) {
+                        Timer t = new Timer(250, e -> { if (token == searchToken) playMove(best, null); });
+                        t.setRepeats(false);
+                        evalsPending = ev;
+                        t.start();
+                    } else {
+                        playMove(best, ev);
+                    }
+                });
+            }
+        });
+    }
+
+    private Integer evalsPending;
+
+    private void moveNow() {
+        if (engine.isRunning()) { engine.stop(); return; }
+        if (!gameOver && game.cursor() == game.length() && !analysisMode) {
+            // Engine übernimmt die aktuelle Seite
+            int side = game.board().side;
+            if (mode == Mode.HUMAN_ENGINE) humanColor = side ^ 1;
+            maybeEngineMove();
+        }
+    }
+
+    private void stopEngines() {
+        searchToken++;
+        engine.stopAndWait();
+        analyzer.stopAndWait();
+    }
+
+    private void undo() {
+        stopEngines();
+        int target = game.cursor() - 1;
+        if (mode == Mode.HUMAN_ENGINE && !analysisMode) {
+            Board b = game.boardAt(Math.max(0, target));
+            if (b.side != humanColor && target > 0) target--;
+        }
+        navigate(Math.max(0, target));
+    }
+
+    private void redo() {
+        stopEngines();
+        int target = game.cursor() + 1;
+        if (mode == Mode.HUMAN_ENGINE && !analysisMode && target < game.length()) {
+            Board b = game.boardAt(target);
+            if (b.side != humanColor) target++;
+        }
+        navigate(Math.min(game.length(), target));
+    }
+
+    private void navigate(int ply) {
+        stopEngines();
+        game.goTo(ply);
+        if (game.cursor() != game.length()) { /* Historie: Uhren pausieren */ }
+        refresh();
+        if (analysisMode) startAnalysis();
+    }
+
+    private void resign() {
+        if (gameOver) return;
+        stopEngines();
+        int side = game.board().side;
+        int loser = mode == Mode.HUMAN_ENGINE ? humanColor : side;
+        game.setResult(loser == Piece.WHITE ? "0-1" : "1-0");
+        gameOver = true;
+        overReason = (loser == Piece.WHITE ? Theme.t("label.white") : Theme.t("label.black")) + " " + Theme.t("msg.resigned");
+        refresh();
+    }
+
+    private void flip() {
+        board2d.setFlipped(!board2d.isFlipped());
+        board3d.setFlipped(board2d.isFlipped());
+        refresh();
+    }
+
+    private void set3d(boolean on) {
+        activeBoard = on ? board3d : board2d;
+        ((CardLayout) boardCards.getLayout()).show(boardCards, on ? "3d" : "2d");
+        refresh();
+        activeBoard.requestFocusInWindow();
+    }
+
+    private void tick() {
+        long now = System.currentTimeMillis();
+        long dt = now - lastTick;
+        lastTick = now;
+        if (tc != Tc.GAME || gameOver || analysisMode || game.cursor() != game.length() || mode == Mode.HUMAN_HUMAN && game.length() == 0) {
+            updateClocks();
+            return;
+        }
+        if (mode != Mode.HUMAN_HUMAN && game.length() == 0 && mode == Mode.HUMAN_ENGINE && humanColor == Piece.WHITE) {
+            updateClocks();
+            return; // Uhr startet mit dem ersten Zug
+        }
+        int side = game.board().side;
+        clock[side] -= dt;
+        if (clock[side] <= 0) {
+            clock[side] = 0;
+            stopEngines();
+            gameOver = true;
+            game.setResult(side == Piece.WHITE ? "0-1" : "1-0");
+            overReason = side == Piece.WHITE ? Theme.t("msg.timeWhite") : Theme.t("msg.timeBlack");
+            refresh();
+        }
+        updateClocks();
+    }
+
+    private void updateClocks() {
+        boolean timed = tc == Tc.GAME;
+        int side = game.board().side;
+        whiteClock.set(game.tags.getOrDefault("White", Theme.t("label.white")), timed ? clock[0] : -1, side == Piece.WHITE && !gameOver, true);
+        blackClock.set(game.tags.getOrDefault("Black", Theme.t("label.black")), timed ? clock[1] : -1, side == Piece.BLACK && !gameOver, false);
+    }
+
+    // ------------------------------------------------------------------ Analyse
+
+    private void setAnalysis(boolean on) {
+        stopEngines();
+        analysisMode = on;
+        if (on) startAnalysis();
+        else {
+            board2d.setHint(Move.NONE);
+            board3d.setHint(Move.NONE);
+            refresh();
+            maybeEngineMove();
+        }
+    }
+
+    private void startAnalysis() {
+        if (!analysisMode) return;
+        int token = ++searchToken;
+        Board b = game.board();
+        List<SearchInfo> lines = new ArrayList<>();
+        analyzer.setMultiPv(Theme.PREFS.getInt("multipv", 3));
+        if (GameStatus.of(b).isOver()) { engineText.setText(""); return; }
+        String tbLine = tbInfo(b);
+        engineStatus.setText(Theme.t("engine.analysis") + (tbLine.isEmpty() ? "" : "  ·  " + tbLine));
+        analyzer.start(b, SearchLimits.infinite(), new SearchListener() {
+            @Override public void onInfo(SearchInfo info) {
+                SwingUtilities.invokeLater(() -> {
+                    if (token != searchToken) return;
+                    if (info.multipv == 1) lines.clear();
+                    lines.add(info);
+                    showInfo(b, lines, true);
+                });
+            }
+        });
+    }
+
+    private String tbInfo(Board b) {
+        Tablebase t = syzygy;
+        if (t == null || b.castling != 0 || b.pieceCount() > t.maxPieces()) return "";
+        int w = t.probeWdl(b), d = t.probeDtz(b);
+        if (w == Tablebase.FAIL) return "";
+        String[] names = Theme.lang().equals("de")
+                ? new String[]{"Verlust", "Verlust (50-Züge-Remis)", "Remis", "Gewinn (50-Züge-Remis)", "Gewinn"}
+                : new String[]{"Loss", "Blessed loss", "Draw", "Cursed win", "Win"};
+        return "TB: " + names[w + 2] + (d != Tablebase.FAIL ? ", DTZ " + d : "");
+    }
+
+    private void showInfo(Board b, List<SearchInfo> infos, boolean analysis) {
+        StringBuilder sb = new StringBuilder();
+        SearchInfo top = null;
+        for (SearchInfo info : infos) {
+            if (info.multipv == 1) top = info;
+            int whiteScore = b.side == Piece.WHITE ? info.score : -info.score;
+            String sc = info.mate ? ((b.side == Piece.WHITE ? info.mateIn : -info.mateIn) > 0 ? "#" : "#-") + Math.abs(info.mateIn)
+                    : String.format(java.util.Locale.ROOT, "%+.2f", whiteScore / 100.0);
+            sb.append(String.format("%d) %s  ", info.multipv, sc)).append(pvSan(b, info.pv, 12)).append('\n');
+        }
+        if (top != null) {
+            sb.append(String.format(java.util.Locale.ROOT, "%s %d/%d  ·  %s %,d  ·  %s %,d  ·  TB %d",
+                    Theme.t("label.depth"), top.depth, top.seldepth, Theme.t("label.nodes"), top.nodes, Theme.t("label.nps"),
+                    top.nps / 1000, top.tbhits));
+            if (analysis) {
+                int hint = top.pv.length > 0 ? top.pv[0] : Move.NONE;
+                board2d.setHint(hint);
+                board3d.setHint(hint);
+                int ws = b.side == Piece.WHITE ? top.score : -top.score;
+                if (!top.mate) { evals.put(game.cursor(), ws); updateGraph(); }
+            }
+        }
+        engineText.setText(sb.toString());
+        engineText.setCaretPosition(0);
+    }
+
+    private static String pvSan(Board pos, int[] pv, int max) {
+        Board b = pos.copy();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pv.length && i < max; i++) {
+            if (!b.isLegal(pv[i])) break;
+            if (b.side == Piece.WHITE) sb.append(b.fullmove).append(". ");
+            else if (i == 0) sb.append(b.fullmove).append("… ");
+            sb.append(San.toSan(b, pv[i])).append(' ');
+            b.makeMove(pv[i]);
+        }
+        return sb.toString().trim();
+    }
+
+    private void analyzeGame() {
+        if (game.length() == 0) return;
+        stopEngines();
+        Game g = game;
+        Search s = new Search(engine.evaluator(), 64);
+        s.setThreads(engine.threads());
+        s.setOwnBook(false);
+        s.setTablebase(syzygy);
+        Analysis a = new Analysis(s, SearchLimits.movetime(Math.max(200, Theme.PREFS.getInt("analysisMs", 600))));
+        status(Theme.t("msg.analyzing"));
+        new SwingWorker<List<Analysis.MoveNote>, Integer>() {
+            @Override protected List<Analysis.MoveNote> doInBackground() {
+                return a.analyze(g, p -> publish(p));
+            }
+            @Override protected void process(List<Integer> chunks) {
+                status(Theme.t("msg.analyzing") + " " + chunks.get(chunks.size() - 1) + "/" + g.length());
+            }
+            @Override protected void done() {
+                try {
+                    List<Analysis.MoveNote> notes = get();
+                    annotations.clear();
+                    for (Analysis.MoveNote n : notes) {
+                        if (!n.symbol().isEmpty()) annotations.put(n.ply(), n.symbol());
+                        evals.put(n.ply() + 1, Math.max(-3000, Math.min(3000, n.evalAfter())));
+                        if (n.ply() == 0) evals.put(0, n.evalBefore());
+                    }
+                    refresh();
+                    status(Theme.t("msg.analysisDone"));
+                    Dialogs.showReport(frame, Analysis.report(g, notes));
+                } catch (Exception e) {
+                    error(e);
+                }
+            }
+        }.execute();
+    }
+
+    // ------------------------------------------------------------------ Anzeige
+
+    private void refresh() {
+        Board b = game.board();
+        int last = game.cursor() > 0 ? game.moves().get(game.cursor() - 1) : Move.NONE;
+        board2d.setPosition(b, last);
+        board3d.setPosition(b, last);
+        if (!analysisMode) { board2d.setHint(Move.NONE); board3d.setHint(Move.NONE); }
+        board2d.setInteractive(isHumanTurn());
+        board3d.setInteractive(isHumanTurn());
+        moveModel.fireTableDataChanged();
+        int row = moveModel.rowOf(game.cursor() - 1);
+        if (row >= 0) moveTable.scrollRectToVisible(moveTable.getCellRect(row, 0, true));
+        updateGraph();
+        updateClocks();
+        String modeName = switch (mode) {
+            case HUMAN_ENGINE -> Theme.t("mode.humanEngine");
+            case ENGINE_ENGINE -> Theme.t("mode.engineEngine");
+            case HUMAN_HUMAN -> Theme.t("mode.humanHuman");
+        };
+        String res = gameOver ? "  ·  " + Theme.t("msg.gameOver") + ": " + overReason + " (" + game.result() + ")" : "";
+        status(String.format("%s  ·  %s: %s  ·  %s: %s  ·  %s: %s  ·  %s%s",
+                modeName, Theme.t("label.book"), book != null ? book.path().getFileName() : Theme.t("label.none"),
+                Theme.t("label.tb"), syzygy != null ? syzygy.maxPieces() + "-Steiner" : Theme.t("label.none"),
+                Theme.t("label.net"), netName != null ? netName : Theme.t("label.classical"),
+                (b.side == Piece.WHITE ? Theme.t("label.white") : Theme.t("label.black")) + " " + Theme.t("label.toMove"), res));
+        if (gameOver && !analysisMode) engineStatus.setText(overReason);
+        else if (!engine.isRunning() && !analysisMode) engineStatus.setText(" ");
+        if (evalsPending != null) { evals.put(game.length(), evalsPending); evalsPending = null; }
+    }
+
+    private void updateGraph() { graph.setData(evals, Math.max(1, game.length()), game.cursor()); }
+
+    private void status(String s) { status.setText(s); }
+
+    private void error(Exception e) {
+        JOptionPane.showMessageDialog(frame, e.getMessage(), Theme.t("msg.error"), JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void about() {
+        JOptionPane.showMessageDialog(frame,
+                "<html><div style='width:360px'><h2>♚ STEINITZ</h2><b>" + Theme.t("app.subtitle") + "</b><br><i>"
+                        + Theme.t("app.tagline") + "</i><br><br>Version " + Steinitz.VERSION + " · EST. 2026 · AUSTRIA<br>"
+                        + "Benannt nach Wilhelm Steinitz (1836–1900), dem ersten offiziellen Schachweltmeister.<br><br>"
+                        + "UCI · Lazy SMP · Polyglot · Syzygy · NNUE-artige Bewertung · Reinforcement Learning<br>"
+                        + "Java " + System.getProperty("java.version") + " · " + Runtime.getRuntime().availableProcessors() + " Kerne</div></html>",
+                Theme.t("help.about"), JOptionPane.PLAIN_MESSAGE, new ImageIcon(icon(72)));
+    }
+
+    // ------------------------------------------------------------------ Dateien & Dialoge
+
+    private void loadPgn() {
+        JFileChooser fc = new JFileChooser(Theme.PREFS.get("dir", "."));
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        Theme.PREFS.put("dir", fc.getSelectedFile().getParent());
+        try {
+            List<Game> games = Pgn.load(fc.getSelectedFile().toPath());
+            if (games.isEmpty()) return;
+            Game g = games.get(0);
+            if (games.size() > 1) {
+                String[] names = new String[games.size()];
+                for (int i = 0; i < names.length; i++) {
+                    Game x = games.get(i);
+                    names[i] = (i + 1) + ". " + x.tags.getOrDefault("White", "?") + " – " + x.tags.getOrDefault("Black", "?") + " " + x.result();
+                }
+                Object sel = JOptionPane.showInputDialog(frame, "Partie", "PGN", JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
+                if (sel == null) return;
+                g = games.get(java.util.Arrays.asList(names).indexOf(sel));
+            }
+            stopEngines();
+            game = g;
+            mode = Mode.HUMAN_HUMAN;
+            gameOver = !g.result().equals("*");
+            overReason = g.tags.getOrDefault("Termination", g.result());
+            evals.clear();
+            annotations.clear();
+            game.goTo(0);
+            refresh();
+        } catch (Exception e) {
+            error(e);
+        }
+    }
+
+    private void savePgn() {
+        JFileChooser fc = new JFileChooser(Theme.PREFS.get("dir", "."));
+        fc.setSelectedFile(new File("steinitz-partie.pgn"));
+        if (fc.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        try {
+            Pgn.save(fc.getSelectedFile().toPath(), List.of(game));
+            status(Theme.t("msg.loaded") + ": " + fc.getSelectedFile());
+        } catch (Exception e) {
+            error(e);
+        }
+    }
+
+    private void copy(String s) {
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(s), null);
+    }
+
+    private void pasteFen() {
+        String init = "";
+        try { init = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor); } catch (Exception ignored) { }
+        String fen = JOptionPane.showInputDialog(frame, "FEN", init == null ? "" : init.trim());
+        if (fen == null || fen.isBlank()) return;
+        try {
+            new Board(fen.trim());
+            newGame(Mode.HUMAN_HUMAN, Piece.WHITE, fen);
+        } catch (Exception e) {
+            error(e);
+        }
+    }
+
+    private void chooseBook() {
+        JFileChooser fc = new JFileChooser(Theme.PREFS.get("dir", "."));
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        try {
+            setBook(PolyglotBook.open(fc.getSelectedFile().toPath()));
+            Theme.PREFS.put("book", fc.getSelectedFile().getAbsolutePath());
+            refresh();
+        } catch (Exception e) {
+            setBook(null);
+            error(e);
+        }
+    }
+
+    private void chooseSyzygy() {
+        JFileChooser fc = new JFileChooser(Theme.PREFS.get("dir", "."));
+        fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        try {
+            setSyzygy(Syzygy.open(fc.getSelectedFile().getAbsolutePath()));
+            Theme.PREFS.put("syzygy", fc.getSelectedFile().getAbsolutePath());
+            refresh();
+        } catch (Exception e) {
+            error(e);
+        }
+    }
+
+    private void chooseNet() {
+        JFileChooser fc = new JFileChooser(Theme.PREFS.get("dir", "."));
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        setNetworkFromFile(fc.getSelectedFile().toPath());
+    }
+
+    private void settingsDialog() {
+        Dialogs.SettingsResult r = Dialogs.settings(frame, engine.threads(), Theme.PREFS.getInt("hash", 256),
+                Theme.PREFS.getInt("multipv", 3), Theme.PREFS.getInt("probeDepth", 1), Theme.PREFS.getInt("netWeight", 100));
+        if (r == null) return;
+        stopEngines();
+        engine.setThreads(r.threads());
+        analyzer.setThreads(r.threads());
+        engine.setHashMb(r.hash());
+        engine.setTbProbeDepth(r.probeDepth());
+        analyzer.setTbProbeDepth(r.probeDepth());
+        engine.evaluator().setNetworkWeight(r.netWeight());
+        Theme.PREFS.putInt("threads", r.threads());
+        Theme.PREFS.putInt("hash", r.hash());
+        Theme.PREFS.putInt("multipv", r.multipv());
+        Theme.PREFS.putInt("probeDepth", r.probeDepth());
+        Theme.PREFS.putInt("netWeight", r.netWeight());
+        if (analysisMode) startAnalysis();
+    }
+
+    private void newGameDialog() {
+        Dialogs.NewGame ng = Dialogs.newGame(frame, mode, humanColor, tc, baseMs, incMs, moveMs, depthLimit, nodesLimit, eloWhite, eloBlack);
+        if (ng == null) return;
+        tc = ng.tc();
+        baseMs = ng.baseMs();
+        incMs = ng.incMs();
+        moveMs = ng.moveMs();
+        depthLimit = ng.depth();
+        nodesLimit = ng.nodes();
+        eloWhite = ng.eloWhite();
+        eloBlack = ng.eloBlack();
+        if (analysisMode) { analysisMode = false; analysisItem.setSelected(false); }
+        newGame(ng.mode(), ng.humanColor(), ng.fen());
+    }
+
+    // ------------------------------------------------------------------ Zugliste
+
+    private final class MoveTableModel extends AbstractTableModel {
+        private int offset() { return new Board(game.startFen()).side == Piece.BLACK ? 1 : 0; }
+        @Override public int getRowCount() { return (game.length() + offset() + 1) / 2; }
+        @Override public int getColumnCount() { return 3; }
+
+        int plyAt(int row, int col) {
+            if (row < 0 || col < 1) return -1;
+            int ply = row * 2 + (col - 1) - offset();
+            return ply >= 0 && ply < game.length() ? ply : -1;
+        }
+
+        int rowOf(int ply) { return ply < 0 ? -1 : (ply + offset()) / 2; }
+
+        private List<String> sanCache = List.of();
+        private int cacheLen = -1;
+        private Game cacheGame;
+
+        private List<String> sans() {
+            if (cacheGame != game || cacheLen != game.length() || game.length() > 0 && sanCache.size() != game.length()) {
+                sanCache = game.sanMoves();
+                cacheLen = game.length();
+                cacheGame = game;
+            }
+            return sanCache;
+        }
+
+        @Override
+        public Object getValueAt(int row, int col) {
+            if (col == 0) return (new Board(game.startFen()).fullmove + row) + ".";
+            int ply = plyAt(row, col);
+            if (ply < 0) return "";
+            List<String> s = sans();
+            String a = annotations.getOrDefault(ply, "");
+            return ply < s.size() ? s.get(ply) + a : "";
+        }
+
+        @Override
+        public void fireTableDataChanged() {
+            cacheLen = -1;
+            super.fireTableDataChanged();
+        }
+    }
+
+    private final class MoveRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean focus, int row, int col) {
+            JLabel l = (JLabel) super.getTableCellRendererComponent(t, v, false, false, row, col);
+            int ply = moveModel.plyAt(row, col);
+            l.setBorder(new EmptyBorder(0, 8, 0, 4));
+            l.setBackground(ply >= 0 && ply == game.cursor() - 1 ? Theme.accent() : Theme.panel());
+            l.setForeground(col == 0 ? Theme.muted() : ply >= 0 && ply == game.cursor() - 1 ? Color.BLACK : Theme.text());
+            String a = annotations.get(ply);
+            if (a != null && ply != game.cursor() - 1)
+                l.setForeground(a.equals("??") ? new Color(0xE0, 0x50, 0x40) : a.equals("?") ? new Color(0xE0, 0x90, 0x40) : new Color(0xD0, 0xC0, 0x50));
+            return l;
+        }
+    }
+
+    /** Uhr-Anzeige je Seite. */
+    private static final class ClockLabel extends JComponent {
+        private String name = "";
+        private long ms = -1;
+        private boolean active, white;
+
+        ClockLabel() { setPreferredSize(new Dimension(180, 58)); }
+
+        void set(String name, long ms, boolean active, boolean white) {
+            this.name = name;
+            this.ms = ms;
+            this.active = active;
+            this.white = white;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(active ? (Theme.dark ? new Color(0x33, 0x2A, 0x22) : new Color(0xFF, 0xF4, 0xDC)) : Theme.panel());
+            g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+            g.setColor(active ? Theme.accent() : Theme.border());
+            g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+            PieceRenderer.draw(g, Piece.make(white ? Piece.WHITE : Piece.BLACK, Piece.KING), 6, 8, 40);
+            g.setColor(Theme.muted());
+            g.setFont(Theme.font(Font.PLAIN, 11));
+            String n = name.length() > 22 ? name.substring(0, 21) + "…" : name;
+            g.drawString(n, 52, 20);
+            g.setColor(Theme.text());
+            g.setFont(Theme.mono(22).deriveFont(Font.BOLD));
+            String t;
+            if (ms < 0) t = "—";
+            else {
+                long s = (ms + 999) / 1000;
+                t = s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
+                if (ms < 20_000) t = String.format(java.util.Locale.ROOT, "%.1f", ms / 1000.0);
+                if (ms < 20_000) g.setColor(Theme.AUSTRIA_RED);
+            }
+            g.drawString(t, 52, 46);
+            g.dispose();
+        }
+    }
+
+    // ------------------------------------------------------------------ Screenshot-Test (nur Entwicklung)
+
+    private void screenshotDemo(String path) {
+        String[] moves = {"e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6"};
+        mode = Mode.HUMAN_HUMAN;
+        for (String m : moves) game.play(game.board().parseUci(m));
+        evals.put(2, 20); evals.put(4, 35); evals.put(6, 28); evals.put(8, 40);
+        refresh();
+        if (System.getProperty("steinitz.demoPlay") != null) {
+            tc = Tc.MOVE;
+            moveMs = 400;
+            newGame(Mode.HUMAN_ENGINE, Piece.WHITE, null);
+            onHumanMove(12, 28); // e2e4 wie per Maus
+        }
+        if (System.getProperty("steinitz.demo3d") != null) { threeDItem.setSelected(true); set3d(true); }
+        if (System.getProperty("steinitz.demoAnalysis") != null) { analysisItem.setSelected(true); setAnalysis(true); }
+        Timer t = new Timer(Integer.getInteger("steinitz.delay", 2500), (ActionEvent e) -> {
+            try {
+                BufferedImage img = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = img.createGraphics();
+                frame.paint(g);
+                g.dispose();
+                ImageIO.write(img, "png", new File(path));
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+            System.exit(0);
+        });
+        t.setRepeats(false);
+        t.start();
+    }
+}

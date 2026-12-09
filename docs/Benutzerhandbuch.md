@@ -1,0 +1,119 @@
+# Benutzerhandbuch – STEINITZ 1.0.0
+
+## 1. Installation
+
+1. **Java 21** installieren (z. B. Eclipse Temurin 21).
+2. Programm bauen: `mvn verify` (Ergebnis in `target/`) oder ohne Maven `./build.sh` bzw. `build.bat` (Ergebnis in `dist/`).
+3. Starten: Doppelklick auf `steinitz.jar` oder `java -jar steinitz.jar`.
+
+Empfehlung: mindestens 4 GB RAM; für große Hash-Tabellen `java -Xmx8g -jar steinitz.jar`.
+
+## 2. Oberfläche
+
+- **Neue Partie** (Strg+N): Modus (Mensch–Engine, Engine–Engine, Mensch–Mensch), eigene Farbe, Zeitkontrolle
+  (Festzeit + Inkrement, Zeit pro Zug, feste Tiefe, Knotenlimit), Spielstärke je Seite (Elo 800 bis volle Stärke),
+  optional eine Startstellung als FEN.
+- **Züge eingeben:** Figur ziehen (Drag & Drop), nacheinander Figur und Zielfeld anklicken, per Tastatur
+  (Pfeiltasten + Leertaste/Enter) oder als Text im Feld unter der Zugliste (`Nf3`, `e2e4`, `O-O`).
+  Bei Umwandlungen erscheint eine Auswahl.
+- **Navigation:** Zugliste anklicken, Pos1/Ende, Strg+Z/Strg+Y (gegen die Engine springt Zurück bis zum eigenen Zug).
+  Wird in einer früheren Stellung gezogen, ersetzt der neue Zug die Fortsetzung.
+- **Ansicht:** Brett drehen (Strg+F), 3D-Ansicht (Strg+3; mit der Maus drehen, Mausrad zoomt), dunkles/helles Design,
+  Schriftgröße, Sprache Deutsch/Englisch.
+- **Analysemodus** (Strg+Umschalt+A): unendliche Analyse mit mehreren Varianten (MultiPV, Einstellungen), grüner Pfeil
+  für den besten Zug, Bewertungsgraph, bei geladener Endspieldatenbank WDL und DTZ.
+- **Sofort ziehen** (Strg+M): Engine bricht die Rechnung ab und zieht; in der eigenen Zugphase übernimmt die Engine die Seite.
+- **Partie analysieren** (Werkzeuge): bewertet jeden Zug, markiert Ungenauigkeiten (?!), Fehler (?) und grobe Fehler (??)
+  in der Zugliste und zeigt einen Bericht, der als Markdown gespeichert werden kann.
+- **PGN/FEN:** Partie → PGN laden/speichern, PGN kopieren, FEN kopieren/einfügen.
+
+## 3. Eröffnungsbuch
+
+Engine → *Eröffnungsbuch laden…* und eine Polyglot-Datei (`.bin`) wählen. Die Engine wählt Buchzüge gewichtet zufällig,
+danach rechnet sie selbst. Defekte Dateien werden mit einer Meldung abgelehnt; die Engine spielt ohne Buch weiter.
+Per UCI: `setoption name BookFile value C:\Buecher\buch.bin` und `setoption name OwnBook value true`.
+
+## 4. Endspieldatenbank (Syzygy)
+
+Syzygy-Dateien (`.rtbw` und `.rtbz`) herunterladen (siehe [Lizenzhinweise](Lizenzhinweise.md)) und das Verzeichnis
+über Engine → *Syzygy-Verzeichnis wählen…* eintragen. Mehrere Verzeichnisse per UCI mit `;` (Windows) bzw. `:` trennen:
+`setoption name SyzygyPath value /tb/345;/tb/6`.
+Mit ≤ N Steinen (N = größte geladene Tabelle) spielt die Engine tabellenperfekt; im Analysemodus werden WDL und DTZ angezeigt.
+`SyzygyProbeDepth` legt fest, ab welcher Resttiefe in der Suche abgefragt wird (Standard 1).
+
+## 5. Einsatz als Engine in anderen Programmen (UCI)
+
+- **Arena / Cute Chess / Banksia:** neue UCI-Engine anlegen, Befehl `steinitz-uci.bat` (Windows) bzw. `steinitz-uci.sh`.
+- **Kommandozeile:** `java -jar steinitz-engine.jar --uci`.
+- **Netzwerk (TCP):** `java -jar steinitz.jar --tcp --port 7777` (nur 127.0.0.1). Für das lokale Netz:
+  `--bind 192.168.1.10 --password geheim`; der Client sendet zuerst `auth geheim`. Öffentliche Adressen werden abgelehnt.
+
+UCI-Optionen:
+
+| Option | Standard | Bedeutung |
+|---|---|---|
+| Hash | 256 | Transpositionstabelle in MB (1–65536) |
+| Threads | 1 | Such-Threads (Lazy SMP, bis 256) |
+| MultiPV | 1 | Anzahl ausgegebener Varianten |
+| Ponder | false | Rechnen in der gegnerischen Bedenkzeit |
+| OwnBook / BookFile | true / leer | Polyglot-Buch |
+| SyzygyPath / SyzygyProbeDepth | leer / 1 | Endspieldatenbank |
+| EvalFile / EvalFileWeight | leer / 100 | Netzdatei (`.snn`) und Gewicht in % |
+| UCI_LimitStrength / UCI_Elo | false / 2850 | Spielstärke begrenzen (800–2850) |
+| Move Overhead | 30 | Sicherheitspuffer je Zug in ms |
+| Clear Hash | – | Hash-Tabelle leeren |
+
+Zusätzliche Befehle (nicht UCI-Standard): `d` (Brett anzeigen), `eval`, `perft N`, `bench [Tiefe]`.
+
+## 6. Reinforcement Learning
+
+GUI: Werkzeuge → *Reinforcement Learning…* – Generationen, Partien je Generation, Knoten je Zug, Gating-Partien,
+Ausgabeverzeichnis, Dashboard-Port. Nach dem Lauf „Bestes Netz aktivieren“.
+
+Kommandozeile:
+
+```
+java -jar steinitz.jar --train --out training --generations 20 --games 256 --nodes 3000 \
+     --gate-games 200 --gate-elo 0 --concurrency 8 --dashboard 8787
+```
+
+Ablauf je Generation: Selbstspiel mit dem aktuellen Netz → Training auf den letzten Generationen
+(Ziel: Mischung aus Partieausgang und Suchbewertung, `--lambda`) → Match Kandidat gegen Champion → Übernahme oder Verwerfen.
+Ergebnisse in `training/`: `best.snn`, `genNNN.snn`, `selfplay-genNNN.pgn`, `metrics.csv`, `report.md`, `training.log`.
+Das Dashboard (http://127.0.0.1:8787/) zeigt Verlust- und Elo-Verlauf live.
+
+- Mit einem eigenen Partiekorpus starten: `--pgn korpus.pgn` (reproduzierbar mit `--seed`).
+- Stärke nachweisen: `--train --validate training/best.snn classical --games 1000` (Ausgabe mit 95-%-Intervall).
+- Netz verwenden: UCI `setoption name EvalFile value training/best.snn` oder GUI Engine → *Neuronales Netz laden…*.
+
+Hinweis: Spürbare Verbesserungen brauchen viele tausend Partien. Kurze Läufe dienen zum Prüfen der Pipeline.
+
+## 7. Turniere und Matches
+
+GUI: Werkzeuge → *Engine-Match / Turnier…*: Teilnehmer zeilenweise, z. B.
+
+```
+name=Steinitz
+name=Steinitz-1800,elo=1800
+name=Steinitz-NN,eval=training/best.snn
+name=Stockfish,cmd=/usr/local/bin/stockfish,option.Threads=1,option.Hash=64
+```
+
+Kommandozeile: `--tournament --engine "…" --engine "…" --games 20 --tc 10+0.1 --concurrency 2 --pgn turnier.pgn`.
+Ausgabe: Kreuztabelle, relative Elo, je Paarung Score, Elo ± 95 %, LOS.
+
+## 8. Weitere Werkzeuge
+
+- `--analyze partie.pgn --depth 12 --out bericht.md` – Fehleranalyse aller Partien einer PGN-Datei.
+- `--perft 6 [FEN]`, `--bench 10 [Threads]`, `--smp 11` (Skalierungsbericht 1/2/4/8 Threads).
+- Eigene Bewertungsterme als Plugin: `at.steinitz.eval.EvalPlugin` implementieren, in
+  `META-INF/services/at.steinitz.eval.EvalPlugin` eintragen, Jar in den Klassenpfad legen.
+
+## 9. Fehlerbehebung
+
+| Problem | Lösung |
+|---|---|
+| „Syzygy-Verzeichnis nicht gefunden“ | Pfad prüfen; Dateien müssen direkt im Verzeichnis liegen |
+| Engine meldet „spiele ohne Buch“ | Datei ist kein Polyglot-Buch oder beschädigt |
+| Hohe Hash-Werte → OutOfMemoryError | Java-Speicher erhöhen: `java -Xmx16g -jar …` |
+| Figuren als Buchstaben | Systemschrift ohne Schachsymbole; z. B. „DejaVu Sans“ oder „Segoe UI Symbol“ installieren |

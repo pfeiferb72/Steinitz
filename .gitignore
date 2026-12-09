@@ -1,0 +1,16 @@
+target/
+build/
+dist/
+out/
+*.class
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+training/
+# Endspieldatenbanken werden nicht ausgeliefert (Ausnahme: kleine Testtabellen)
+*.rtbw
+*.rtbz
+!src/test/resources/syzygy/*.rtbw
+!src/test/resources/syzygy/*.rtbz

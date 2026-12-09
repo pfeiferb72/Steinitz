@@ -1,0 +1,292 @@
+package at.steinitz.gui;
+
+import at.steinitz.core.Board;
+import at.steinitz.core.Piece;
+import at.steinitz.rl.Trainer;
+import at.steinitz.search.Search;
+import at.steinitz.search.SearchLimits;
+import at.steinitz.tools.EloStats;
+import at.steinitz.tools.Match;
+import at.steinitz.tools.Tournament;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** Dialoge: Neue Partie, Engine-Einstellungen, Turnier, RL-Training, Analysebericht. */
+final class Dialogs {
+    private Dialogs() {}
+
+    record NewGame(SteinitzApp.Mode mode, int humanColor, SteinitzApp.Tc tc, long baseMs, long incMs, long moveMs,
+                   int depth, long nodes, int eloWhite, int eloBlack, String fen) { }
+
+    record SettingsResult(int threads, int hash, int multipv, int probeDepth, int netWeight) { }
+
+    private static JPanel form() {
+        JPanel p = new JPanel(new GridBagLayout());
+        p.setBorder(new EmptyBorder(10, 10, 10, 10));
+        return p;
+    }
+
+    private static void row(JPanel p, int y, String label, JComponent c) {
+        GridBagConstraints a = new GridBagConstraints();
+        a.gridx = 0; a.gridy = y; a.anchor = GridBagConstraints.WEST; a.insets = new Insets(4, 4, 4, 12);
+        p.add(new JLabel(label), a);
+        GridBagConstraints b = new GridBagConstraints();
+        b.gridx = 1; b.gridy = y; b.fill = GridBagConstraints.HORIZONTAL; b.weightx = 1; b.insets = new Insets(4, 4, 4, 4);
+        p.add(c, b);
+    }
+
+    private static JSlider eloSlider(int v) {
+        JSlider s = new JSlider(Search.MIN_ELO, Search.MAX_ELO, v);
+        s.setMajorTickSpacing(500);
+        s.setPaintTicks(true);
+        return s;
+    }
+
+    private static String eloText(int v) { return v >= Search.MAX_ELO ? Theme.t("newgame.fullStrength") : String.valueOf(v); }
+
+    static NewGame newGame(Component parent, SteinitzApp.Mode mode, int color, SteinitzApp.Tc tc, long baseMs, long incMs,
+                           long moveMs, int depth, long nodes, int eloW, int eloB) {
+        JPanel p = form();
+        JComboBox<String> modeBox = new JComboBox<>(new String[]{Theme.t("mode.humanEngine"), Theme.t("mode.engineEngine"), Theme.t("mode.humanHuman")});
+        modeBox.setSelectedIndex(mode.ordinal());
+        JComboBox<String> colorBox = new JComboBox<>(new String[]{Theme.t("label.white"), Theme.t("label.black")});
+        colorBox.setSelectedIndex(color);
+        JComboBox<String> tcBox = new JComboBox<>(new String[]{Theme.t("newgame.tcGame"), Theme.t("newgame.tcMove"), Theme.t("newgame.tcDepth"), Theme.t("newgame.tcNodes")});
+        tcBox.setSelectedIndex(tc.ordinal());
+        JSpinner minutes = new JSpinner(new SpinnerNumberModel(baseMs / 60000.0, 0.25, 600.0, 0.5));
+        JSpinner inc = new JSpinner(new SpinnerNumberModel(incMs / 1000.0, 0.0, 120.0, 1.0));
+        JSpinner moveSec = new JSpinner(new SpinnerNumberModel(moveMs / 1000.0, 0.05, 3600.0, 0.5));
+        JSpinner depthSp = new JSpinner(new SpinnerNumberModel(depth, 1, 60, 1));
+        JSpinner nodesSp = new JSpinner(new SpinnerNumberModel(nodes, 100L, 1_000_000_000L, 10_000L));
+        JSlider sw = eloSlider(eloW), sb = eloSlider(eloB);
+        JLabel lw = new JLabel(eloText(eloW)), lb = new JLabel(eloText(eloB));
+        sw.addChangeListener(e -> lw.setText(eloText(sw.getValue())));
+        sb.addChangeListener(e -> lb.setText(eloText(sb.getValue())));
+        JTextField fen = new JTextField(30);
+        int y = 0;
+        row(p, y++, Theme.t("label.mode"), modeBox);
+        row(p, y++, Theme.t("newgame.color"), colorBox);
+        row(p, y++, Theme.t("newgame.tc"), tcBox);
+        row(p, y++, Theme.t("newgame.minutes"), minutes);
+        row(p, y++, Theme.t("newgame.increment"), inc);
+        row(p, y++, Theme.t("newgame.tcMove") + " (" + Theme.t("newgame.seconds") + ")", moveSec);
+        row(p, y++, Theme.t("newgame.depth"), depthSp);
+        row(p, y++, Theme.t("newgame.nodes"), nodesSp);
+        JPanel wp = new JPanel(new BorderLayout(6, 0)); wp.add(sw); wp.add(lw, BorderLayout.EAST);
+        JPanel bp = new JPanel(new BorderLayout(6, 0)); bp.add(sb); bp.add(lb, BorderLayout.EAST);
+        row(p, y++, Theme.t("newgame.whiteStrength"), wp);
+        row(p, y++, Theme.t("newgame.blackStrength"), bp);
+        row(p, y, Theme.t("newgame.fromFen"), fen);
+        int r = JOptionPane.showConfirmDialog(parent, p, Theme.t("newgame.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return null;
+        if (!fen.getText().isBlank()) {
+            try { new Board(fen.getText().trim()); } catch (Exception e) {
+                JOptionPane.showMessageDialog(parent, e.getMessage(), Theme.t("msg.error"), JOptionPane.ERROR_MESSAGE);
+                return null;
+            }
+        }
+        SteinitzApp.Mode m = SteinitzApp.Mode.values()[modeBox.getSelectedIndex()];
+        int hc = colorBox.getSelectedIndex() == 0 ? Piece.WHITE : Piece.BLACK;
+        return new NewGame(m, hc, SteinitzApp.Tc.values()[tcBox.getSelectedIndex()],
+                Math.round(((Number) minutes.getValue()).doubleValue() * 60000), Math.round(((Number) inc.getValue()).doubleValue() * 1000),
+                Math.round(((Number) moveSec.getValue()).doubleValue() * 1000), (Integer) depthSp.getValue(),
+                ((Number) nodesSp.getValue()).longValue(), sw.getValue(), sb.getValue(), fen.getText());
+    }
+
+    static SettingsResult settings(Component parent, int threads, int hash, int multipv, int probeDepth, int netWeight) {
+        JPanel p = form();
+        JSpinner t = new JSpinner(new SpinnerNumberModel(threads, 1, Search.MAX_THREADS, 1));
+        JSpinner h = new JSpinner(new SpinnerNumberModel(hash, 16, 65536, 64));
+        JSpinner mp = new JSpinner(new SpinnerNumberModel(multipv, 1, 10, 1));
+        JSpinner pd = new JSpinner(new SpinnerNumberModel(probeDepth, 0, 100, 1));
+        JSpinner nw = new JSpinner(new SpinnerNumberModel(netWeight, 0, 200, 10));
+        row(p, 0, Theme.t("settings.threads") + " (max " + Runtime.getRuntime().availableProcessors() + " Kerne)", t);
+        row(p, 1, Theme.t("settings.hash"), h);
+        row(p, 2, Theme.t("settings.multipv"), mp);
+        row(p, 3, Theme.t("settings.probeDepth"), pd);
+        row(p, 4, Theme.t("settings.netWeight"), nw);
+        int r = JOptionPane.showConfirmDialog(parent, p, Theme.t("engine.settings"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return null;
+        return new SettingsResult((Integer) t.getValue(), (Integer) h.getValue(), (Integer) mp.getValue(), (Integer) pd.getValue(), (Integer) nw.getValue());
+    }
+
+    static void showReport(Component parent, String markdown) {
+        JTextArea ta = new JTextArea(markdown, 24, 90);
+        ta.setFont(Theme.mono(12));
+        ta.setEditable(false);
+        JButton save = new JButton("Speichern…");
+        save.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser();
+            fc.setSelectedFile(new java.io.File("steinitz-analyse.md"));
+            if (fc.showSaveDialog(parent) == JFileChooser.APPROVE_OPTION) {
+                try { Files.writeString(fc.getSelectedFile().toPath(), markdown, StandardCharsets.UTF_8); } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(parent, ex.getMessage());
+                }
+            }
+        });
+        JPanel p = new JPanel(new BorderLayout(0, 6));
+        p.add(new JScrollPane(ta));
+        p.add(save, BorderLayout.SOUTH);
+        JOptionPane.showMessageDialog(parent, p, Theme.t("tools.analyzeGame"), JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /** Turnier-Dialog (Rundenturnier, Kreuztabelle, Elo). */
+    static final class MatchDialog extends JDialog {
+        private final JTextArea log = new JTextArea(18, 80);
+        private volatile boolean running;
+
+        MatchDialog(Frame owner) {
+            super(owner, Theme.t("match.title"), false);
+            JPanel p = form();
+            JTextArea engines = new JTextArea("name=Steinitz\nname=Steinitz-2000,elo=2000\nname=Steinitz-1500,elo=1500", 4, 60);
+            JSpinner games = new JSpinner(new SpinnerNumberModel(10, 2, 10000, 2));
+            JSpinner mt = new JSpinner(new SpinnerNumberModel(100, 10, 60000, 50));
+            JSpinner conc = new JSpinner(new SpinnerNumberModel(Math.max(1, Runtime.getRuntime().availableProcessors() / 2), 1, 64, 1));
+            row(p, 0, Theme.t("match.engines"), new JScrollPane(engines));
+            row(p, 1, Theme.t("match.games"), games);
+            row(p, 2, Theme.t("match.movetime"), mt);
+            row(p, 3, "Parallel", conc);
+            JButton start = new JButton(Theme.t("match.start"));
+            log.setEditable(false);
+            log.setFont(Theme.mono(12));
+            start.addActionListener(e -> {
+                if (running) return;
+                running = true;
+                start.setEnabled(false);
+                List<Tournament.Spec> specs = new ArrayList<>();
+                for (String line : engines.getText().split("\\R")) if (!line.isBlank()) specs.add(Tournament.parseSpec(line.trim()));
+                int g = (Integer) games.getValue();
+                long ms = ((Number) mt.getValue()).longValue();
+                int c = (Integer) conc.getValue();
+                new Thread(() -> runTournament(specs, g, ms, c, start), "gui-tournament").start();
+            });
+            JPanel south = new JPanel(new BorderLayout());
+            south.add(start, BorderLayout.NORTH);
+            south.add(new JScrollPane(log), BorderLayout.CENTER);
+            JPanel root = new JPanel(new BorderLayout());
+            root.add(p, BorderLayout.NORTH);
+            root.add(south, BorderLayout.CENTER);
+            setContentPane(root);
+            pack();
+            setLocationRelativeTo(owner);
+        }
+
+        private void append(String s) { SwingUtilities.invokeLater(() -> { log.append(s + "\n"); log.setCaretPosition(log.getDocument().getLength()); }); }
+
+        private void runTournament(List<Tournament.Spec> specs, int games, long ms, int conc, JButton start) {
+            try {
+                int n = specs.size();
+                double[][] pts = new double[n][n];
+                int[][] gms = new int[n][n];
+                Match.Config cfg = new Match.Config();
+                cfg.games = games;
+                cfg.useClock = false;
+                cfg.concurrency = conc;
+                cfg.event = "Steinitz GUI-Turnier";
+                SearchLimits lim = SearchLimits.movetime(ms);
+                for (int i = 0; i < n; i++) {
+                    for (int j = i + 1; j < n; j++) {
+                        append("== " + specs.get(i).name() + " – " + specs.get(j).name());
+                        EloStats st = Match.run(Tournament.factory(specs.get(i), lim, "movetime " + ms, null),
+                                Tournament.factory(specs.get(j), lim, "movetime " + ms, null), cfg,
+                                o -> append("  " + (o.index() + 1) + ": " + o.game().tags.get("White") + " – "
+                                        + o.game().tags.get("Black") + "  " + o.game().result() + "  (" + o.reason() + ")"));
+                        pts[i][j] = st.wins() + 0.5 * st.draws();
+                        pts[j][i] = st.losses() + 0.5 * st.draws();
+                        gms[i][j] = gms[j][i] = st.games();
+                        append("  " + st);
+                    }
+                }
+                Tournament.Result r = new Tournament.Result(specs.stream().map(Tournament.Spec::name).toList(), pts, gms, Tournament.fitElo(pts, gms));
+                append("\n" + r.report());
+            } catch (Exception ex) {
+                append("Fehler: " + ex);
+            } finally {
+                running = false;
+                SwingUtilities.invokeLater(() -> start.setEnabled(true));
+            }
+        }
+    }
+
+    /** RL-Trainingsdialog mit Live-Log und Übernahme des besten Netzes. */
+    static final class TrainingDialog extends JDialog {
+        private final JTextArea log = new JTextArea(18, 90);
+        private Trainer trainer;
+        private Path best;
+
+        TrainingDialog(Frame owner, Consumer<Path> activate) {
+            super(owner, Theme.t("train.title"), false);
+            JPanel p = form();
+            JSpinner gens = new JSpinner(new SpinnerNumberModel(5, 1, 1000, 1));
+            JSpinner games = new JSpinner(new SpinnerNumberModel(64, 2, 100000, 8));
+            JSpinner nodes = new JSpinner(new SpinnerNumberModel(3000, 200, 1_000_000, 500));
+            JSpinner gate = new JSpinner(new SpinnerNumberModel(64, 2, 100000, 8));
+            JTextField out = new JTextField(Path.of(System.getProperty("user.home"), "steinitz-training").toString(), 30);
+            JSpinner port = new JSpinner(new SpinnerNumberModel(8787, -1, 65535, 1));
+            row(p, 0, Theme.t("train.generations"), gens);
+            row(p, 1, Theme.t("train.games"), games);
+            row(p, 2, Theme.t("train.nodes"), nodes);
+            row(p, 3, Theme.t("train.gateGames"), gate);
+            row(p, 4, Theme.t("train.out"), out);
+            row(p, 5, Theme.t("train.dashboard"), port);
+            JButton start = new JButton(Theme.t("train.start"));
+            JButton stop = new JButton(Theme.t("train.stop"));
+            JButton use = new JButton(Theme.t("train.useBest"));
+            use.setEnabled(false);
+            stop.setEnabled(false);
+            log.setEditable(false);
+            log.setFont(Theme.mono(12));
+            start.addActionListener(e -> {
+                Trainer.Config c = new Trainer.Config();
+                c.generations = (Integer) gens.getValue();
+                c.gamesPerGeneration = (Integer) games.getValue();
+                c.nodesPerMove = ((Number) nodes.getValue()).longValue();
+                c.gateNodes = c.nodesPerMove;
+                c.gateGames = (Integer) gate.getValue();
+                c.outDir = Path.of(out.getText());
+                c.dashboardPort = (Integer) port.getValue();
+                c.concurrency = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+                trainer = new Trainer(c, new Trainer.Listener() {
+                    @Override public void log(String line) {
+                        SwingUtilities.invokeLater(() -> { log.append(line + "\n"); log.setCaretPosition(log.getDocument().getLength()); });
+                    }
+                });
+                start.setEnabled(false);
+                stop.setEnabled(true);
+                new Thread(() -> {
+                    try {
+                        best = trainer.run();
+                        SwingUtilities.invokeLater(() -> use.setEnabled(true));
+                    } catch (Exception ex) {
+                        SwingUtilities.invokeLater(() -> log.append("Fehler: " + ex + "\n"));
+                    } finally {
+                        SwingUtilities.invokeLater(() -> { start.setEnabled(true); stop.setEnabled(false); });
+                    }
+                }, "gui-training").start();
+            });
+            stop.addActionListener(e -> { if (trainer != null) trainer.cancel(); });
+            use.addActionListener(e -> { if (best != null) activate.accept(best); });
+            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+            buttons.add(start);
+            buttons.add(stop);
+            buttons.add(use);
+            JPanel root = new JPanel(new BorderLayout());
+            root.add(p, BorderLayout.NORTH);
+            JPanel c = new JPanel(new BorderLayout());
+            c.add(buttons, BorderLayout.NORTH);
+            c.add(new JScrollPane(log), BorderLayout.CENTER);
+            root.add(c, BorderLayout.CENTER);
+            setContentPane(root);
+            pack();
+            setLocationRelativeTo(owner);
+        }
+    }
+}

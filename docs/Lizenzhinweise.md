@@ -1,0 +1,34 @@
+# Lizenzhinweise
+
+Steinitz hat **keine Laufzeit-Abhängigkeiten** außer dem JDK 21. Für Tests wird JUnit 5 (EPL-2.0) verwendet.
+
+## Wichtig: Syzygy-Prober (Entscheidung erforderlich)
+
+`src/main/java/at/steinitz/egtb/Syzygy.java` und `SyzygyTables.java` sind eine Java-Portierung der Syzygy-Abfragelogik
+von Ronald de Man in der Fassung von **python-chess** (Niklas Fiekas), die unter der **GPL-3.0** steht.
+Eine Übersetzung in eine andere Programmiersprache gilt als abgeleitetes Werk.
+
+Folgen und Optionen:
+
+1. **Steinitz unter GPL-3.0 veröffentlichen.** Dann ist die Nutzung unproblematisch (wie bei Stockfish). Weitergabe der
+   Jar-Dateien nur zusammen mit dem Quellcode bzw. einem Angebot dazu.
+2. **Syzygy-Prober aus einer MIT-lizenzierten Quelle neu portieren** (z. B. *Fathom*, MIT) und die beiden Dateien
+   ersetzen. Die Schnittstelle `egtb.Tablebase` bleibt gleich; die vorhandenen Tests prüfen das Ergebnis.
+3. Nur interne Nutzung ohne Weitergabe – dann greift die GPL-Pflicht zur Quellcodeweitergabe nicht.
+
+Bis zur Entscheidung enthält das Repository bewusst **keine LICENSE-Datei**.
+
+## Weitere Quellen
+
+| Bestandteil | Herkunft | Anmerkung |
+|---|---|---|
+| Polyglot-Zufallszahlen (`core/PolyglotRandom.java`) | Polyglot-Buchformat (Fabien Letouzey), Werte aus python-chess extrahiert | Reine Konstanten eines Dateiformats; nötig für Buchkompatibilität |
+| Figuren-Feld-Tabellen (`eval/Evaluator.java`) | „Simplified Evaluation Function“ (Tomasz Michniewski, Chess Programming Wiki), Materialwerte nach PeSTO | Allgemein verwendete Zahlenwerte |
+| Testtabellen `src/test/resources/syzygy` (KQvK, KRvK, KPvK, KBvK, KNvK) | Syzygy-Tabellen aus den Testdaten von python-chess | Nur Testdaten, nicht Teil der Auslieferung |
+| Schachfiguren in der GUI | Unicode-Glyphen der installierten Systemschrift | keine eingebetteten Grafiken |
+
+## Endspieldatenbanken und Eröffnungsbücher
+
+Syzygy-Dateien werden **nicht ausgeliefert** (N-09). Bezugsquelle z. B. https://tablebase.lichess.ovh/tables/standard/ oder
+http://tablebase.sesse.net/syzygy/. 3–5 Steine ≈ 1 GB, 6 Steine ≈ 150 GB, 7 Steine ≈ 17 TB.
+Polyglot-Bücher sind ebenfalls nicht enthalten; jedes `.bin`-Buch im Polyglot-Format funktioniert.
