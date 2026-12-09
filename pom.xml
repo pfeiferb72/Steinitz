@@ -12,12 +12,13 @@
     <description>Inspired by the first. Built to be the best.</description>
     <inceptionYear>2026</inceptionYear>
     <organization>
-        <name>HNP DataTech Consulting</name>
+        <name>HNP DataTech Consulting GmbH</name>
+        <url>https://hnp-datatech.at</url>
     </organization>
     <developers>
         <developer>
             <name>Bernhard Pfeifer</name>
-            <organization>HNP DataTech Consulting</organization>
+            <organization>HNP DataTech Consulting GmbH</organization>
         </developer>
     </developers>
 
@@ -81,9 +82,9 @@
                                     <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                                 </manifest>
                                 <manifestEntries>
-                                    <Implementation-Vendor>HNP DataTech Consulting</Implementation-Vendor>
+                                    <Implementation-Vendor>HNP DataTech Consulting GmbH</Implementation-Vendor>
                                     <Built-By>Bernhard Pfeifer</Built-By>
-                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting</Copyright>
+                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH</Copyright>
                                 </manifestEntries>
                             </archive>
                         </configuration>
@@ -104,9 +105,9 @@
                                     <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                                 </manifest>
                                 <manifestEntries>
-                                    <Implementation-Vendor>HNP DataTech Consulting</Implementation-Vendor>
+                                    <Implementation-Vendor>HNP DataTech Consulting GmbH</Implementation-Vendor>
                                     <Built-By>Bernhard Pfeifer</Built-By>
-                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting</Copyright>
+                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH</Copyright>
                                 </manifestEntries>
                             </archive>
                         </configuration>

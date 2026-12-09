@@ -26,14 +26,15 @@ import java.util.Arrays;
  *   java -jar steinitz.jar --tournament ...| --analyze partie.pgn
  * </pre>
  *
- * <p>Software by Bernhard Pfeifer · HNP DataTech Consulting<br>
- * © 2026 Bernhard Pfeifer, HNP DataTech Consulting</p>
+ * <p>Software by Bernhard Pfeifer · HNP DataTech Consulting GmbH<br>
+ * © 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH</p>
  */
 public final class Steinitz {
     public static final String NAME = "Steinitz";
     public static final String VERSION = "1.3.0";
     public static final String AUTHOR = "Bernhard Pfeifer";
-    public static final String COMPANY = "HNP DataTech Consulting";
+    public static final String COMPANY = "HNP DataTech Consulting GmbH";
+    public static final String WEBSITE = "https://hnp-datatech.at";
     public static final String CREDIT = "Software by " + AUTHOR + " · " + COMPANY;
     public static final String COPYRIGHT = "© 2026 " + AUTHOR + ", " + COMPANY;
     public static final String TAGLINE = "Inspired by the first. Built to be the best.";

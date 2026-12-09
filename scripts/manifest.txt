@@ -1,4 +1,5 @@
 Implementation-Title: STEINITZ - Austrian Chess Engine
-Implementation-Vendor: HNP DataTech Consulting
+Implementation-Vendor: HNP DataTech Consulting GmbH
+Implementation-URL: https://hnp-datatech.at
 Built-By: Bernhard Pfeifer
-Copyright: (c) 2026 Bernhard Pfeifer, HNP DataTech Consulting
+Copyright: (c) 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH

@@ -298,14 +298,64 @@ public final class SteinitzApp {
         left.add(title);
         left.add(sub);
         JLabel est = new JLabel("<html><div style='text-align:right'><b>EST. 2026 · AUSTRIA</b><br>"
-                + "<span style='font-size:90%'>" + Steinitz.CREDIT + "</span><br>"
+                + "<span style='font-size:90%'>Software by " + Steinitz.AUTHOR + "</span><br>"
                 + "<span style='font-size:90%'>" + Steinitz.COPYRIGHT + "</span></div></html>");
         est.setFont(Theme.font(Font.PLAIN, 11));
         est.setHorizontalAlignment(SwingConstants.RIGHT);
         est.setForeground(new Color(0xC9, 0xB5, 0x92));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        right.setOpaque(false);
+        right.add(est);
+        Image logo = companyLogo(true, 42);
+        if (logo != null) right.add(new JLabel(new ImageIcon(logo)));
+        linkToWebsite(right);
         h.add(left, BorderLayout.WEST);
-        h.add(est, BorderLayout.EAST);
+        h.add(right, BorderLayout.EAST);
         return h;
+    }
+
+    /** Firmenlogo HNP DataTech Consulting GmbH; {@code light} = helle Variante für dunklen Hintergrund. */
+    static Image companyLogo(boolean light, int height) {
+        java.net.URL u = SteinitzApp.class.getResource(light ? "img/hnp-logo-light.png" : "img/hnp-logo.png");
+        if (u == null) return null;
+        try {
+            java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(u);
+            int w = (int) Math.round(src.getWidth() * (double) height / src.getHeight());
+            return src.getScaledInstance(w, height, Image.SCALE_SMOOTH);
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
+    /** Macht eine Komponente (samt Kindern) zum Link auf die Firmen-Homepage. */
+    static void linkToWebsite(JComponent c) {
+        c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        c.setToolTipText(Steinitz.WEBSITE);
+        java.awt.event.MouseAdapter open = new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) { openWebsite(); }
+        };
+        c.addMouseListener(open);
+        for (Component k : c.getComponents())
+            if (k instanceof JComponent jc) {
+                jc.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                jc.setToolTipText(Steinitz.WEBSITE);
+                jc.addMouseListener(open);
+            }
+    }
+
+    static void openWebsite() {
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(new java.net.URI(Steinitz.WEBSITE));
+                return;
+            }
+            String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+            String[] cmd = os.contains("win") ? new String[]{"rundll32", "url.dll,FileProtocolHandler", Steinitz.WEBSITE}
+                    : os.contains("mac") ? new String[]{"open", Steinitz.WEBSITE} : new String[]{"xdg-open", Steinitz.WEBSITE};
+            new ProcessBuilder(cmd).start();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(null, Steinitz.WEBSITE, "Website", JOptionPane.INFORMATION_MESSAGE);
+        }
     }
 
     private JComponent card(String title, JComponent content, double weight) {
@@ -1368,15 +1418,32 @@ public final class SteinitzApp {
     }
 
     private void about() {
-        JOptionPane.showMessageDialog(frame,
+        JPanel company = new JPanel();
+        company.setLayout(new BoxLayout(company, BoxLayout.Y_AXIS));
+        company.setOpaque(false);
+        Image logo = companyLogo(false, 46);
+        if (logo != null) {
+            JLabel l = new JLabel(new ImageIcon(logo));
+            l.setAlignmentX(0f);
+            company.add(l);
+        }
+        JLabel link = new JLabel("<html><a href='" + Steinitz.WEBSITE + "'>" + Steinitz.WEBSITE.replace("https://", "") + "</a></html>");
+        link.setAlignmentX(0f);
+        company.add(link);
+        linkToWebsite(company);
+        JPanel content = new JPanel(new BorderLayout(0, 12));
+        content.setOpaque(false);
+        content.add(company, BorderLayout.SOUTH);
+        JLabel text = new JLabel(
                 "<html><div style='width:360px'><h2>♚ STEINITZ</h2><b>" + Theme.t("app.subtitle") + "</b><br><i>"
                         + Theme.t("app.tagline") + "</i><br><br>Version " + Steinitz.VERSION + " · EST. 2026 · AUSTRIA<br>"
                         + "Benannt nach Wilhelm Steinitz (1836–1900), dem ersten offiziellen Schachweltmeister.<br><br>"
                         + "UCI · Lazy SMP · Polyglot · Syzygy · NNUE-artige Bewertung · Reinforcement Learning<br>"
                         + "Java " + System.getProperty("java.version") + " · " + Runtime.getRuntime().availableProcessors() + " Kerne<br><br>"
                         + "<b>" + Steinitz.CREDIT + "</b><br>" + Steinitz.COPYRIGHT + "<br>"
-                        + "<span style='font-size:90%'>" + Theme.t("about.thirdParty") + "</span></div></html>",
-                Theme.t("help.about"), JOptionPane.PLAIN_MESSAGE, new ImageIcon(icon(72)));
+                        + "<span style='font-size:90%'>" + Theme.t("about.thirdParty") + "</span></div></html>");
+        content.add(text, BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(frame, content, Theme.t("help.about"), JOptionPane.PLAIN_MESSAGE, new ImageIcon(icon(72)));
     }
 
     // ------------------------------------------------------------------ Dateien & Dialoge
@@ -1666,14 +1733,21 @@ public final class SteinitzApp {
             at.steinitz.tools.EndgameTrainer.EXERCISES.stream().filter(x -> x.id().equals(demoTraining)).findFirst()
                     .ifPresent(this::startEndgame);
         }
+        boolean demoAbout = System.getProperty("steinitz.demoAbout") != null;
+        if (demoAbout) SwingUtilities.invokeLater(this::about);
         if (System.getProperty("steinitz.demo3d") != null) { threeDItem.setSelected(true); set3d(true); }
         if (System.getProperty("steinitz.demoAnalysis") != null) { analysisItem.setSelected(true); setAnalysis(true); }
         Timer t = new Timer(Integer.getInteger("steinitz.delay", 2500), (ActionEvent e) -> {
             try {
-                BufferedImage img = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
-                Graphics2D g = img.createGraphics();
-                frame.paint(g);
-                g.dispose();
+                BufferedImage img;
+                if (demoAbout) {
+                    img = new Robot().createScreenCapture(new Rectangle(Toolkit.getDefaultToolkit().getScreenSize()));
+                } else {
+                    img = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    frame.paint(g);
+                    g.dispose();
+                }
                 ImageIO.write(img, "png", new File(path));
             } catch (Exception ex) {
                 ex.printStackTrace();

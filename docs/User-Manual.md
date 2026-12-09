@@ -1,6 +1,8 @@
 # User manual – STEINITZ 1.3.0
 
-*Software by Bernhard Pfeifer · HNP DataTech Consulting · © 2026 Bernhard Pfeifer, HNP DataTech Consulting*
+[![HNP DataTech Consulting GmbH](img/hnp-logo.png)](https://hnp-datatech.at)
+
+*Software by Bernhard Pfeifer · [HNP DataTech Consulting GmbH](https://hnp-datatech.at) · © 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH*
 
 ## Install and run
 
