@@ -28,7 +28,13 @@ public final class Eco {
         public String label(String lang) { return eco + " · " + name(lang); }
     }
 
+    /** Eine benannte Zugfolge der ECO-Liste (für das Eröffnungstraining). */
+    public record Line(String eco, String name, int[] moves) {
+        public String label(String lang) { return eco + " · " + ("de".equals(lang) ? germanName(name) : name); }
+    }
+
     private static volatile Map<Long, Entry> table;
+    private static volatile java.util.List<Line> lines;
 
     private Eco() {}
 
@@ -37,17 +43,28 @@ public final class Eco {
         Map<Long, Entry> t = table;
         if (t == null) {
             synchronized (Eco.class) {
-                if (table == null) table = load();
+                if (table == null) load();
                 t = table;
             }
         }
         return t;
     }
 
-    private static Map<Long, Entry> load() {
+    /** Alle benannten Zugfolgen in Dateireihenfolge (A00 … E99). */
+    public static java.util.List<Line> lines() {
+        table();
+        return lines;
+    }
+
+    private static void load() {
         Map<Long, Entry> map = new HashMap<>(8192);
+        java.util.List<Line> all = new java.util.ArrayList<>(4096);
         try (InputStream in = Eco.class.getResourceAsStream("/at/steinitz/io/openings.tsv")) {
-            if (in == null) return map;
+            if (in == null) {
+                lines = java.util.List.of();
+                table = map;
+                return;
+            }
             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             String line;
             while ((line = r.readLine()) != null) {
@@ -57,14 +74,17 @@ public final class Eco {
                 Board b = new Board();
                 int plies = 0;
                 boolean ok = true;
+                java.util.List<Integer> mv = new java.util.ArrayList<>();
                 for (String tok : p[2].trim().split("\\s+")) {
                     if (tok.matches("\\d+\\.+")) continue;
                     int m = San.parse(b, tok);
                     if (m == Move.NONE) { ok = false; break; }
                     b.makeMove(m);
+                    mv.add(m);
                     plies++;
                 }
                 if (!ok) continue;
+                all.add(new Line(p[0], p[1], mv.stream().mapToInt(Integer::intValue).toArray()));
                 Entry e = new Entry(p[0], p[1], plies);
                 Entry old = map.get(b.hash);
                 // bei mehreren Namen für dieselbe Stellung den spezifischeren (längeren) behalten
@@ -73,7 +93,8 @@ public final class Eco {
         } catch (IOException e) {
             System.err.println("Eröffnungsnamen konnten nicht geladen werden: " + e.getMessage());
         }
-        return map;
+        lines = java.util.List.copyOf(all);
+        table = map;
     }
 
     /** Zuletzt erreichte benannte Stellung der Partie bis zur aktuellen Stellung von {@code b} (inkl. Historie). */

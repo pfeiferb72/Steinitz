@@ -1,4 +1,4 @@
-# User manual – STEINITZ 1.2.0
+# User manual – STEINITZ 1.3.0
 
 ## Install and run
 
@@ -20,6 +20,15 @@ Start the GUI with `java -jar steinitz.jar`; switch the language under *Ansicht 
 - **View:** flip (Ctrl+F), 3D (Ctrl+3; drag to rotate, wheel to zoom), dark/light theme, font size, language,
   piece set (Colin M. L. Burnett – default – or Unicode symbols).
 - **Analysis mode** (Ctrl+Shift+A): infinite multi-line analysis, best-move arrow, evaluation graph, WDL/DTZ with tablebases.
+- **Pondering:** after its move the engine keeps thinking on your time and fills the hash table. Switch off under
+  Engine → Settings → *Pondering*; disabled automatically when the engine strength is limited.
+- **Training** menu (never rated):
+  - *Opening training* (Ctrl+E): search a line of the built-in ECO list by name or code or pick a random one; *Quiz* — you
+    play your colour, wrong moves are rejected and counted, Ctrl+H shows the move; *Demonstrate* — step through with →/←.
+    Afterwards continue against the engine or take the next line.
+  - *Endgame training* (Ctrl+G): KQvK, KRvK, KBBvK, KBNvK (no tables needed); KPvK, KvKP (draw), KQvKR, KQvKP, Lucena and
+    Philidor (need Syzygy). With tables every move is checked ("win thrown away", Ctrl+Z to retry), DTZ is shown and
+    the engine defends perfectly.
 - **Analyse game** (Tools): marks inaccuracies (?!), mistakes (?) and blunders (??), shows a report.
 - **PGN/FEN:** load/save PGN, copy PGN/FEN, paste FEN.
 

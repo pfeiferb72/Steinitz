@@ -26,7 +26,10 @@ final class Dialogs {
     record NewGame(SteinitzApp.Mode mode, int humanColor, SteinitzApp.Tc tc, long baseMs, long incMs, long moveMs,
                    int depth, long nodes, int eloWhite, int eloBlack, String fen) { }
 
-    record SettingsResult(int threads, int hash, int multipv, int probeDepth, int netWeight) { }
+    record SettingsResult(int threads, int hash, int multipv, int probeDepth, int netWeight, boolean ponder) { }
+
+    /** Auswahl im Eröffnungstraining: Linie, Farbe, nur vorführen? */
+    record OpeningChoice(at.steinitz.io.Eco.Line line, int color, boolean show) { }
 
     private static JPanel form() {
         JPanel p = new JPanel(new GridBagLayout());
@@ -101,7 +104,7 @@ final class Dialogs {
                 ((Number) nodesSp.getValue()).longValue(), sw.getValue(), sb.getValue(), fen.getText());
     }
 
-    static SettingsResult settings(Component parent, int threads, int hash, int multipv, int probeDepth, int netWeight) {
+    static SettingsResult settings(Component parent, int threads, int hash, int multipv, int probeDepth, int netWeight, boolean ponder) {
         JPanel p = form();
         JSpinner t = new JSpinner(new SpinnerNumberModel(threads, 1, Search.MAX_THREADS, 1));
         JSpinner h = new JSpinner(new SpinnerNumberModel(hash, 16, 65536, 64));
@@ -113,9 +116,12 @@ final class Dialogs {
         row(p, 2, Theme.t("settings.multipv"), mp);
         row(p, 3, Theme.t("settings.probeDepth"), pd);
         row(p, 4, Theme.t("settings.netWeight"), nw);
+        JCheckBox pc = new JCheckBox(Theme.t("settings.ponder"), ponder);
+        row(p, 5, Theme.t("settings.ponderLabel"), pc);
         int r = JOptionPane.showConfirmDialog(parent, p, Theme.t("engine.settings"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (r != JOptionPane.OK_OPTION) return null;
-        return new SettingsResult((Integer) t.getValue(), (Integer) h.getValue(), (Integer) mp.getValue(), (Integer) pd.getValue(), (Integer) nw.getValue());
+        return new SettingsResult((Integer) t.getValue(), (Integer) h.getValue(), (Integer) mp.getValue(), (Integer) pd.getValue(),
+                (Integer) nw.getValue(), pc.isSelected());
     }
 
     /** Bedenkzeit setzen: Minuten Weiß, Minuten Schwarz, Inkrement. Rückgabe {wMs, bMs, incMs} oder null. */
@@ -199,6 +205,94 @@ final class Dialogs {
             rating.reset();
             if (onChange != null) onChange.run();
         }
+    }
+
+    /** Eröffnungstraining: Linie suchen oder zufällig, Farbe, Abfragen oder Vorführen. */
+    static OpeningChoice openingTraining(Component parent) {
+        java.util.List<at.steinitz.io.Eco.Line> all = at.steinitz.io.Eco.lines();
+        String lang = Theme.lang();
+        DefaultListModel<at.steinitz.io.Eco.Line> model = new DefaultListModel<>();
+        JList<at.steinitz.io.Eco.Line> list = new JList<>(model);
+        list.setCellRenderer((l, v, i, sel, foc) -> {
+            JLabel c = new JLabel(v.label(lang) + "   (" + v.moves().length + " " + Theme.t("training.plies") + ")");
+            c.setOpaque(true);
+            c.setBorder(new EmptyBorder(2, 6, 2, 6));
+            c.setBackground(sel ? new Color(0xD8, 0xA6, 0x4A) : Color.WHITE);
+            return c;
+        });
+        JTextField search = new JTextField(30);
+        Runnable filter = () -> {
+            String q = search.getText().trim().toLowerCase(java.util.Locale.ROOT);
+            model.clear();
+            for (at.steinitz.io.Eco.Line l : all) {
+                if (l.moves().length < 2) continue;
+                if (q.isEmpty() || l.eco().toLowerCase(java.util.Locale.ROOT).startsWith(q)
+                        || l.label("de").toLowerCase(java.util.Locale.ROOT).contains(q) || l.name().toLowerCase(java.util.Locale.ROOT).contains(q))
+                    model.addElement(l);
+            }
+            if (!model.isEmpty()) list.setSelectedIndex(0);
+        };
+        search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+        });
+        filter.run();
+        JRadioButton white = new JRadioButton(Theme.t("label.white"), true), black = new JRadioButton(Theme.t("label.black"));
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(white);
+        bg.add(black);
+        JPanel top = new JPanel(new BorderLayout(6, 6));
+        top.add(new JLabel(Theme.t("training.search")), BorderLayout.WEST);
+        top.add(search, BorderLayout.CENTER);
+        JPanel colors = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        colors.add(new JLabel(Theme.t("newgame.color") + ":"));
+        colors.add(white);
+        colors.add(black);
+        JScrollPane sp = new JScrollPane(list);
+        sp.setPreferredSize(new Dimension(640, 360));
+        JPanel p = new JPanel(new BorderLayout(6, 6));
+        p.add(top, BorderLayout.NORTH);
+        p.add(sp, BorderLayout.CENTER);
+        p.add(colors, BorderLayout.SOUTH);
+        Object[] options = {Theme.t("training.quiz"), Theme.t("training.show"), Theme.t("training.random"), Theme.t("msg.cancel")};
+        int c = JOptionPane.showOptionDialog(parent, p, Theme.t("training.opening"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]);
+        int color = white.isSelected() ? at.steinitz.core.Piece.WHITE : at.steinitz.core.Piece.BLACK;
+        if (c == 2) {
+            at.steinitz.io.Eco.Line l = at.steinitz.tools.OpeningDrill.random(new java.util.Random(), 6, search.getText());
+            return l == null ? null : new OpeningChoice(l, color, false);
+        }
+        if ((c != 0 && c != 1) || list.getSelectedValue() == null) return null;
+        return new OpeningChoice(list.getSelectedValue(), color, c == 1);
+    }
+
+    /** Endspieltraining: Aufgabe wählen (mit Hinweis, welche Aufgaben Syzygy benötigen, und Erfolgszähler). */
+    static at.steinitz.tools.EndgameTrainer.Exercise endgameTraining(Component parent, at.steinitz.egtb.Tablebase tb) {
+        String lang = Theme.lang();
+        java.util.List<at.steinitz.tools.EndgameTrainer.Exercise> ex = at.steinitz.tools.EndgameTrainer.EXERCISES;
+        JPanel p = new JPanel(new GridLayout(0, 1, 2, 2));
+        ButtonGroup bg = new ButtonGroup();
+        java.util.List<JRadioButton> buttons = new java.util.ArrayList<>();
+        for (at.steinitz.tools.EndgameTrainer.Exercise e : ex) {
+            boolean ok = at.steinitz.tools.EndgameTrainer.available(e, tb);
+            int solved = Theme.PREFS.getInt("eg.solved." + e.id(), 0);
+            String txt = e.title(lang) + (solved > 0 ? "   \u2713 " + solved + "\u00D7" : "") + (ok ? "" : "   (" + Theme.t("training.needsTb") + ")");
+            JRadioButton r = new JRadioButton(txt);
+            r.setEnabled(ok);
+            bg.add(r);
+            buttons.add(r);
+            p.add(r);
+        }
+        for (JRadioButton r : buttons) if (r.isEnabled()) { r.setSelected(true); break; }
+        JLabel info = new JLabel("<html><i>" + (tb == null ? Theme.t("training.tbMissing") : Theme.t("training.tbPresent")) + "</i></html>");
+        JPanel root = new JPanel(new BorderLayout(6, 8));
+        root.add(p, BorderLayout.CENTER);
+        root.add(info, BorderLayout.SOUTH);
+        int r = JOptionPane.showConfirmDialog(parent, root, Theme.t("training.endgame"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return null;
+        for (int i = 0; i < buttons.size(); i++) if (buttons.get(i).isSelected()) return ex.get(i);
+        return null;
     }
 
     static void showReport(Component parent, String markdown) {

@@ -66,6 +66,14 @@ Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ um
 | Durch die Züge navigieren | Navigationsleiste unter dem Brett, Pfeiltasten, auch nach Partieende |
 | Name der Eröffnung beim Buchspiel | ECO-Klassifikation (`io.Eco`, lichess-Daten CC0) über der Zugliste, Buchzüge markiert, PGN-Tags ECO/Opening, UCI-Meldung |
 
+### Version 1.3
+
+| Wunsch | Umsetzung |
+|---|---|
+| Menü für Eröffnungstraining | `tools.OpeningDrill` + Training → Eröffnungstraining: ECO-Linie suchen/zufällig, Abfragen (falsche Züge abgelehnt, Fehler/Hinweise gezählt) oder Vorführen, danach gegen Engine weiterspielen |
+| Menü für Endspieltraining | `tools.EndgameTrainer`: 10 Aufgaben, Zufallsstellungen (mit Syzygy garantiert gewonnen/remis und nicht trivial), Zugprüfung per Tabelle, DTZ-Anzeige, Erfolgszähler |
+| Engine nutzt die Bedenkzeit des Menschen | Pondern in der GUI (Ergebnisse in der Hash-Tabelle), abschaltbar, bei begrenzter Stärke aus |
+
 ## Abnahmekriterien (7.2)
 
 | Kriterium | Status |

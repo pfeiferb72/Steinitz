@@ -176,4 +176,7 @@ Datenmengen nicht zu erwarten; Empfehlung: ≥ 200 Gating-Partien, ≥ 20 Genera
 
 Smoke-Tests unter Xvfb mit Bildschirmfotos (2D, 3D, Analysemodus, Partie Mensch gegen Engine: Zug per simulierter
 Mauseingabe, Engine antwortet, Uhren/Zugliste/Status korrekt). TestFX entfällt, da Swing statt JavaFX.
+Version 1.3: Trainings-Smoke-Tests (Eröffnungsabfrage mit richtigem und falschem Zug, Endspielaufgabe Bauer gegen König mit
+Syzygy, Pondern nach Engine-Zug) per Bildschirmfoto geprüft; Unit-Tests `TrainingTest` (Legalität aller ECO-Linien,
+Prüflogik, Stellungserzeugung mit/ohne Tabellen).
 **Offen:** manueller Plattformtest unter Windows und macOS.

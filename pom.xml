@@ -6,7 +6,7 @@
 
     <groupId>at.steinitz</groupId>
     <artifactId>steinitz</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
     <packaging>jar</packaging>
     <name>STEINITZ – Austrian Chess Engine</name>
     <description>Inspired by the first. Built to be the best.</description>

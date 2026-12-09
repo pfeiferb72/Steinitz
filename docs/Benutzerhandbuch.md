@@ -1,4 +1,4 @@
-# Benutzerhandbuch – STEINITZ 1.2.0
+# Benutzerhandbuch – STEINITZ 1.3.0
 
 ## 1. Installation
 
@@ -28,6 +28,9 @@ Empfehlung: mindestens 4 GB RAM; für große Hash-Tabellen `java -Xmx8g -jar ste
   Schriftgröße, Sprache Deutsch/Englisch, **Figurensatz** (Colin M. L. Burnett – Standard – oder Unicode-Symbole).
 - **Analysemodus** (Strg+Umschalt+A): unendliche Analyse mit mehreren Varianten (MultiPV, Einstellungen), grüner Pfeil
   für den besten Zug, Bewertungsgraph, bei geladener Endspieldatenbank WDL und DTZ.
+- **Pondern:** Nach ihrem Zug rechnet die Engine in deiner Bedenkzeit weiter („rechnet in deiner Bedenkzeit mit …“).
+  Die Ergebnisse landen in der Hash-Tabelle; nach deinem Zug antwortet sie dadurch stärker bzw. schneller. Abschaltbar unter
+  Engine → Einstellungen → *Pondern*. Bei begrenzter Spielstärke (Elo-Einstellung) pondert die Engine nicht.
 - **Sofort ziehen** (Strg+M): Engine bricht die Rechnung ab und zieht; in der eigenen Zugphase übernimmt die Engine die Seite.
 - **Partie analysieren** (Werkzeuge): bewertet jeden Zug, markiert Ungenauigkeiten (?!), Fehler (?) und grobe Fehler (??)
   in der Zugliste und zeigt einen Bericht, der als Markdown gespeichert werden kann.
@@ -47,6 +50,36 @@ Steinitz führt eine Elo-Zahl für dich, sobald du gegen die Engine spielst.
   Gespeichert wird in `~/.steinitz/elo.csv`.
 - **Hinweis:** Die Elo-Skala der Engine ist nicht gegen menschliche Spieler kalibriert. Deine Zahl zeigt daher zuverlässig deinen
   Fortschritt gegenüber Steinitz, ist aber nicht direkt mit einer FIDE- oder Online-Wertung vergleichbar.
+
+## 2b. Training
+
+Menü **Training**. Trainingspartien zählen nie für die Elo-Wertung; Bedenkzeit und Stärke werden danach wiederhergestellt.
+
+**Eröffnungstraining** (Strg+E): Aus der eingebauten ECO-Liste (ca. 3 400 Varianten) eine Linie suchen – nach Namen
+(„Sizilianisch“, „Najdorf“, „Queen's Gambit“) oder ECO-Code („B90“) – oder eine *zufällige Linie* wählen und die eigene Farbe festlegen.
+
+- *Abfragen:* Du spielst deine Farbe, Steinitz die Gegenzüge der Linie. Falsche Züge werden **nicht ausgeführt**, sondern
+  als Fehler gezählt (mit Hinweis, wenn der Zug laut geladenem Eröffnungsbuch zwar Theorie ist, aber nicht zu dieser Linie gehört).
+  Strg+H zeigt den richtigen Zug als Pfeil. Am Ende: Auswertung (gefundene Züge, Fehler, Hinweise) und die Wahl
+  *Gegen die Engine weiterspielen*, *Nächste Linie* oder *Fertig*.
+- *Vorführen:* Die Linie wird geladen und kann mit → / ← Zug für Zug durchgegangen werden.
+
+**Endspieltraining** (Strg+G): Zufällige Übungsstellungen, Weiß am Zug, die Engine verteidigt mit voller Stärke.
+
+| Aufgabe | Ziel | Syzygy nötig |
+|---|---|---|
+| Dame gegen König, Turm gegen König, zwei Läufer, Läufer + Springer | Matt setzen | nein |
+| Bauer gegen König | gewinnen | ja (3 Steine) |
+| König gegen Bauer | Remis halten | ja (3 Steine) |
+| Dame gegen Turm, Dame gegen Bauer | gewinnen | ja (4 Steine) |
+| Lucena (Turm + Bauer gegen Turm) | gewinnen | ja (5 Steine) |
+| Philidor (Turm gegen Turm + Bauer) | Remis halten | ja (5 Steine) |
+
+Mit geladenen Syzygy-Tabellen ist jede Stellung garantiert gewonnen bzw. remis, die Engine verteidigt perfekt, und **jeder
+deiner Züge wird geprüft**: „Gewinn verspielt!“ bzw. „Stellung jetzt verloren!“ erscheint sofort – Strg+Z nimmt den Zug zurück.
+Bei Gewinnaufgaben zeigt die Leiste den DTZ-Wert (Züge bis zur nächsten Bauernumwandlung/zum Schlagzug bzw. Matt). Remisaufgaben
+sind nach 15 gehaltenen Zügen gelöst. Strg+H zeigt den besten Zug. Gelöste Aufgaben werden im Auswahldialog mitgezählt.
+Ohne Tabellen sind nur die Grundmatts verfügbar.
 
 ## 3. Eröffnungsbuch
 

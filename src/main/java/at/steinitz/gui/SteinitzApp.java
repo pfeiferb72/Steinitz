@@ -87,6 +87,17 @@ public final class SteinitzApp {
     private String unratedReason = "";
     private boolean lostOnTime;
     private final JLabel openingLabel = new JLabel(" ");
+    // Training
+    private final JLabel trainingLabel = new JLabel();
+    private at.steinitz.tools.OpeningDrill drill;
+    private at.steinitz.tools.EndgameTrainer.Exercise egExercise;
+    private int egLastWdl = Integer.MIN_VALUE;
+    private int egUserMoves;
+    private Tc savedTc;
+    private long savedMoveMs;
+    private int savedEloBlack;
+    // Pondern: Engine rechnet in der Bedenkzeit des Menschen
+    private boolean pondering;
     private final java.util.Set<Integer> bookPlies = new java.util.HashSet<>(); // Halbzüge, die aus dem Buch kamen
     private Syzygy syzygy;
     private String netName;
@@ -105,6 +116,9 @@ public final class SteinitzApp {
         analyzer.setThreads(engine.threads());
         analyzer.setMultiPv(Theme.PREFS.getInt("multipv", 3));
         analyzer.setOwnBook(false);
+        engine.setTbProbeDepth(Theme.PREFS.getInt("probeDepth", 1));
+        analyzer.setTbProbeDepth(Theme.PREFS.getInt("probeDepth", 1));
+        engine.evaluator().setNetworkWeight(Theme.PREFS.getInt("netWeight", 100));
         loadPersistedResources();
 
         frame = new JFrame("♚ STEINITZ – " + Theme.t("app.subtitle"));
@@ -142,6 +156,13 @@ public final class SteinitzApp {
         JPanel center = new JPanel(new BorderLayout());
         center.setBackground(Theme.bg());
         center.add(boardCards, BorderLayout.CENTER);
+        trainingLabel.setOpaque(true);
+        trainingLabel.setBackground(new Color(0x2E, 0x5A, 0x3A));
+        trainingLabel.setForeground(Color.WHITE);
+        trainingLabel.setFont(Theme.font(Font.BOLD, 14));
+        trainingLabel.setBorder(new EmptyBorder(8, 14, 8, 14));
+        trainingLabel.setVisible(false);
+        center.add(trainingLabel, BorderLayout.NORTH);
         center.add(navigationBar(), BorderLayout.SOUTH);
         root.add(center, BorderLayout.CENTER);
 
@@ -381,6 +402,14 @@ public final class SteinitzApp {
         tools.add(item(Theme.t("tools.train"), null, e -> new Dialogs.TrainingDialog(frame, this::setNetworkFromFile).setVisible(true)));
         mb.add(tools);
 
+        JMenu tr = new JMenu(Theme.t("menu.training"));
+        tr.add(item(Theme.t("training.opening"), KeyStroke.getKeyStroke(KeyEvent.VK_E, ctrl), e -> openingTrainingDialog()));
+        tr.add(item(Theme.t("training.endgame"), KeyStroke.getKeyStroke(KeyEvent.VK_G, ctrl), e -> endgameTrainingDialog()));
+        tr.addSeparator();
+        tr.add(item(Theme.t("training.hint"), KeyStroke.getKeyStroke(KeyEvent.VK_H, ctrl), e -> trainingHint()));
+        tr.add(item(Theme.t("training.stop"), null, e -> endTraining(true)));
+        mb.add(tr);
+
         JMenu help = new JMenu(Theme.t("menu.help"));
         help.add(item(Theme.t("help.keys"), null, e -> JOptionPane.showMessageDialog(frame, Theme.t("keys.text"), Theme.t("help.keys"), JOptionPane.INFORMATION_MESSAGE)));
         help.add(item(Theme.t("help.about"), null, e -> about()));
@@ -545,7 +574,10 @@ public final class SteinitzApp {
             if (choice < 0) return;
             for (int m : cands) if (Move.promo(m) == types[choice]) move = m;
         }
+        if (drill != null && !drillAccepts(move)) return;
+        egRecordBefore();
         playMove(move, null);
+        afterUserMove();
     }
 
     private void typedMove() {
@@ -558,7 +590,10 @@ public final class SteinitzApp {
             return;
         }
         moveInput.setText("");
+        if (drill != null && !drillAccepts(m)) return;
+        egRecordBefore();
         playMove(m, null);
+        afterUserMove();
     }
 
     private void playMove(int move, Integer evalWhite) {
@@ -584,6 +619,7 @@ public final class SteinitzApp {
             gameOver = true;
             overReason = Theme.lang().equals("de") ? st.describeDe() : st.describeEn();
             applyRating();
+            if (egExercise != null) SwingUtilities.invokeLater(() -> endgameFinished(st));
         }
     }
 
@@ -621,6 +657,7 @@ public final class SteinitzApp {
     private String ratingMessage;
 
     private void maybeEngineMove() {
+        if (pondering) { pondering = false; engine.stop(); } // Pondern endet mit dem Zug des Menschen
         if (!isEngineTurn()) return;
         int token = ++searchToken;
         Board b = game.board();
@@ -659,17 +696,31 @@ public final class SteinitzApp {
                         t.start();
                     } else {
                         playMove(best, ev);
+                        startPonder(r != null ? r.ponderMove() : Move.NONE);
                     }
                 });
             }
         });
     }
 
+    /** Pondern: nach dem Engine-Zug in der Bedenkzeit des Menschen weiterrechnen (füllt die Hash-Tabelle). */
+    private void startPonder(int ponderMove) {
+        if (!Theme.PREFS.getBoolean("ponder", true) || mode != Mode.HUMAN_ENGINE || gameOver || analysisMode) return;
+        if (engineElo(humanColor ^ 1) < Search.MAX_ELO) return; // begrenzte Stärke: kein Vorausrechnen
+        if (game.cursor() != game.length() || game.board().side != humanColor) return;
+        Board pb = game.board();
+        if (ponderMove != Move.NONE && pb.isLegal(ponderMove)) pb.makeMove(ponderMove);
+        if (GameStatus.of(pb).isOver()) return;
+        pondering = true;
+        engine.start(pb, SearchLimits.infinite(), null);
+        engineStatus.setText("\u2699 " + Theme.t("engine.pondering"));
+    }
+
     private Integer evalsPending;
     private int pendingBookPly = -1;
 
     private void moveNow() {
-        if (engine.isRunning()) { engine.stop(); return; }
+        if (engine.isRunning() && !pondering) { engine.stop(); return; }
         if (!gameOver && game.cursor() == game.length() && !analysisMode) {
             // Engine übernimmt die aktuelle Seite
             int side = game.board().side;
@@ -683,6 +734,7 @@ public final class SteinitzApp {
 
     private void stopEngines() {
         searchToken++;
+        pondering = false;
         engine.stopAndWait();
         analyzer.stopAndWait();
     }
@@ -817,6 +869,295 @@ public final class SteinitzApp {
         blackClock.set(game.tags.getOrDefault("Black", Theme.t("label.black")), timed ? clock[1] : -1, side == Piece.BLACK && !gameOver, false);
         whiteClock.setSub(clockSub(Piece.WHITE));
         blackClock.setSub(clockSub(Piece.BLACK));
+    }
+
+    // ------------------------------------------------------------------ Training
+
+    private void showTraining(String html, Color bg) {
+        trainingLabel.setText("<html>" + html + "</html>");
+        trainingLabel.setBackground(bg);
+        trainingLabel.setVisible(true);
+    }
+
+    private static final Color TRAIN_INFO = new Color(0x2E, 0x4A, 0x6A), TRAIN_OK = new Color(0x2E, 0x6A, 0x3A),
+            TRAIN_BAD = new Color(0x8A, 0x2E, 0x2E);
+
+    private void saveTrainingSettings() {
+        if (savedTc == null) {
+            savedTc = tc;
+            savedMoveMs = moveMs;
+            savedEloBlack = eloBlack;
+        }
+    }
+
+    /** Beendet ein laufendes Training und stellt Bedenkzeit/Stärke wieder her. */
+    private void endTraining(boolean announce) {
+        boolean was = drill != null || egExercise != null;
+        drill = null;
+        egExercise = null;
+        egLastWdl = Integer.MIN_VALUE;
+        if (savedTc != null) {
+            tc = savedTc;
+            moveMs = savedMoveMs;
+            eloBlack = savedEloBlack;
+            savedTc = null;
+        }
+        trainingLabel.setVisible(false);
+        board2d.setHint(Move.NONE);
+        board3d.setHint(Move.NONE);
+        if (announce && was) status(Theme.t("training.ended"));
+        refresh();
+    }
+
+    private void openingTrainingDialog() {
+        Dialogs.OpeningChoice c = Dialogs.openingTraining(frame);
+        if (c != null) startOpening(c);
+    }
+
+    private void startOpening(Dialogs.OpeningChoice c) {
+        stopEngines();
+        if (analysisMode) { analysisMode = false; analysisItem.setSelected(false); }
+        endTraining(false);
+        saveTrainingSettings();
+        tc = Tc.MOVE; // keine Uhr im Training
+        at.steinitz.io.Eco.Line line = c.line();
+        if (c.show()) {
+            newGame(Mode.HUMAN_HUMAN, c.color(), null);
+            for (int m : line.moves()) game.play(m);
+            game.goTo(0);
+            showTraining("\u265E " + Theme.t("training.showing") + ": <b>" + line.label(Theme.lang()) + "</b> \u00B7 "
+                    + Theme.t("training.showHelp"), TRAIN_INFO);
+            refresh();
+            return;
+        }
+        newGame(Mode.HUMAN_HUMAN, c.color(), null);
+        unratedReason = Theme.t("rating.reasonTraining");
+        game.tags.put("Event", "Steinitz Eröffnungstraining");
+        game.tags.put("White", c.color() == Piece.WHITE ? playerName() : "Steinitz");
+        game.tags.put("Black", c.color() == Piece.BLACK ? playerName() : "Steinitz");
+        board2d.setFlipped(c.color() == Piece.BLACK);
+        board3d.setFlipped(c.color() == Piece.BLACK);
+        drill = new at.steinitz.tools.OpeningDrill(line, c.color());
+        updateDrillLabel(null);
+        refresh();
+        scheduleDrillReply();
+    }
+
+    private void updateDrillLabel(String feedback) {
+        if (drill == null) return;
+        int ply = game.cursor();
+        String head = "\u265E " + Theme.t("training.opening.short") + ": <b>" + drill.line().label(Theme.lang()) + "</b> \u00B7 "
+                + Math.min(ply, drill.length()) + "/" + drill.length() + " \u00B7 " + Theme.t("training.mistakes") + " " + drill.mistakes();
+        String task = drill.finished(ply) ? "" : drill.usersTurn(ply) ? Theme.t("training.yourMove") : Theme.t("training.waiting");
+        showTraining(head + "<br>" + (feedback != null ? feedback : task), feedback != null && feedback.startsWith("\u2717") ? TRAIN_BAD : TRAIN_INFO);
+    }
+
+    /** Prüft einen Zug im Eröffnungstraining; falsche Züge werden nicht ausgeführt. */
+    private boolean drillAccepts(int move) {
+        int ply = game.cursor();
+        if (drill.finished(ply)) return true; // nach der Linie frei weiterspielen
+        Board b = game.board();
+        at.steinitz.tools.OpeningDrill.Verdict v = drill.check(ply, move);
+        switch (v) {
+            case CORRECT -> {
+                board2d.setHint(Move.NONE);
+                board3d.setHint(Move.NONE);
+                return true;
+            }
+            case NOT_USERS_TURN -> { return false; }
+            case WRONG -> {
+                boolean theory = book != null && book.lookup(b).stream().anyMatch(e -> e.move() == move);
+                String fb = "\u2717 " + San.toSan(b, move) + ": " + (theory ? Theme.t("training.otherTheory") : Theme.t("training.wrong"));
+                updateDrillLabel(fb);
+                Toolkit.getDefaultToolkit().beep();
+                return false;
+            }
+            default -> { return true; }
+        }
+    }
+
+    /** Nach einem Benutzerzug: Training fortsetzen (Gegenzug der Linie bzw. Endspielprüfung). */
+    private void afterUserMove() {
+        if (drill != null) {
+            if (drill.finished(game.cursor())) drillFinished();
+            else {
+                updateDrillLabel("\u2713 " + Theme.t("training.correct"));
+                scheduleDrillReply();
+            }
+        }
+        if (egExercise != null) checkEndgameMove();
+    }
+
+    private void scheduleDrillReply() {
+        if (drill == null) return;
+        int ply = game.cursor();
+        if (drill.finished(ply) || drill.usersTurn(ply) || game.cursor() != game.length()) return;
+        at.steinitz.tools.OpeningDrill d = drill;
+        Timer t = new Timer(450, e -> {
+            if (drill != d || game.cursor() != ply || game.length() != ply) return;
+            playMove(d.expected(ply), null);
+            if (d.finished(game.cursor())) drillFinished();
+            else updateDrillLabel(null);
+        });
+        t.setRepeats(false);
+        t.start();
+    }
+
+    private void drillFinished() {
+        at.steinitz.tools.OpeningDrill d = drill;
+        if (d == null) return;
+        String sum = d.summary(Theme.lang());
+        showTraining("\u2713 " + Theme.t("training.lineDone") + "<br>" + sum, TRAIN_OK);
+        String[] opts = {Theme.t("training.continueEngine"), Theme.t("training.nextLine"), Theme.t("training.done")};
+        int c = JOptionPane.showOptionDialog(frame, Theme.t("training.lineDone") + "\n" + sum, Theme.t("training.opening"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+        drill = null;
+        if (c == 0) {
+            int color = d.userColor();
+            endTraining(false);
+            mode = Mode.HUMAN_ENGINE;
+            humanColor = color;
+            rated = false;
+            unratedReason = Theme.t("rating.reasonTraining");
+            game.tags.put("Event", "Steinitz Training");
+            refresh();
+            maybeEngineMove();
+        } else if (c == 1) {
+            openingTrainingDialog();
+        } else {
+            endTraining(false);
+        }
+    }
+
+    private void endgameTrainingDialog() {
+        at.steinitz.tools.EndgameTrainer.Exercise ex = Dialogs.endgameTraining(frame, syzygy);
+        if (ex != null) startEndgame(ex);
+    }
+
+    private void startEndgame(at.steinitz.tools.EndgameTrainer.Exercise ex) {
+        stopEngines();
+        if (analysisMode) { analysisMode = false; analysisItem.setSelected(false); }
+        endTraining(false);
+        showTraining(Theme.t("training.generating"), TRAIN_INFO);
+        Syzygy tb = syzygy;
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() {
+                return at.steinitz.tools.EndgameTrainer.generate(ex, new java.util.Random(), tb);
+            }
+            @Override protected void done() {
+                String fen;
+                try { fen = get(); } catch (Exception e) { fen = null; }
+                if (fen == null) {
+                    showTraining("\u2717 " + Theme.t("training.noPosition"), TRAIN_BAD);
+                    return;
+                }
+                saveTrainingSettings();
+                tc = Tc.MOVE;
+                moveMs = 800;
+                eloBlack = Search.MAX_ELO;
+                newGame(Mode.HUMAN_ENGINE, Piece.WHITE, fen);
+                unratedReason = Theme.t("rating.reasonTraining");
+                game.tags.put("Event", "Steinitz Endspieltraining: " + ex.title(Theme.lang()));
+                egExercise = ex;
+                egUserMoves = 0;
+                egLastWdl = at.steinitz.tools.EndgameTrainer.EXERCISES.contains(ex) && tb != null
+                        && game.board().pieceCount() <= tb.maxPieces() ? tb.probeWdl(game.board()) : Integer.MIN_VALUE;
+                updateEndgameLabel(null);
+                refresh();
+            }
+        }.execute();
+    }
+
+    private void updateEndgameLabel(String feedback) {
+        if (egExercise == null) return;
+        boolean win = egExercise.goal() == at.steinitz.tools.EndgameTrainer.Goal.WIN;
+        String goal = win ? Theme.t("training.goalWin") : Theme.t("training.goalDraw");
+        String extra = "";
+        Board b = game.board();
+        if (syzygy != null && b.pieceCount() <= syzygy.maxPieces() && b.side == Piece.WHITE && !gameOver) {
+            int dtz = syzygy.probeDtz(b);
+            if (dtz != Tablebase.FAIL && win && dtz > 0) extra = " \u00B7 " + String.format(Theme.t("training.dtz"), dtz);
+        }
+        if (!win) extra += " \u00B7 " + String.format(Theme.t("training.holdMoves"), Math.max(0, DRAW_TARGET_MOVES - egUserMoves));
+        String head = "\u265A " + Theme.t("training.endgame.short") + ": <b>" + egExercise.title(Theme.lang()) + "</b> \u00B7 " + goal + extra;
+        String body = feedback != null ? feedback : "\u2139 " + egExercise.tip(Theme.lang());
+        showTraining(head + "<br>" + body, feedback != null && feedback.startsWith("\u2717") ? TRAIN_BAD : TRAIN_INFO);
+    }
+
+    private static final int DRAW_TARGET_MOVES = 15;
+
+    /** Tabellenwert vor dem Benutzerzug (auch nach Zurücknehmen korrekt). */
+    private void egRecordBefore() {
+        if (egExercise == null) return;
+        Board b = game.board();
+        egLastWdl = syzygy != null && b.castling == 0 && b.pieceCount() <= syzygy.maxPieces() ? syzygy.probeWdl(b) : Integer.MIN_VALUE;
+        if (egLastWdl == Tablebase.FAIL) egLastWdl = Integer.MIN_VALUE;
+    }
+
+    /** Nach jedem Benutzerzug im Endspieltraining: Wurde der Gewinn verspielt bzw. die Stellung verloren? */
+    private void checkEndgameMove() {
+        if (egExercise == null) return;
+        egUserMoves++;
+        Board b = game.board();
+        int w = at.steinitz.tools.EndgameTrainer.whiteWdlAfterMove(b, syzygy);
+        boolean win = egExercise.goal() == at.steinitz.tools.EndgameTrainer.Goal.WIN;
+        String fb = null;
+        if (w != Tablebase.FAIL && egLastWdl != Integer.MIN_VALUE) {
+            if (win && egLastWdl == 2 && w < 2) fb = "\u2717 " + Theme.t("training.winLost");
+            else if (!win && egLastWdl >= 0 && w < 0) fb = "\u2717 " + Theme.t("training.drawLost");
+            else if (win) fb = "\u2713 " + Theme.t("training.stillWinning");
+            else fb = "\u2713 " + Theme.t("training.stillDrawn");
+            egLastWdl = w;
+        }
+        updateEndgameLabel(fb);
+        if (!win && !gameOver && egUserMoves >= DRAW_TARGET_MOVES && (w == Tablebase.FAIL || w >= 0)) {
+            stopEngines();
+            gameOver = true;
+            game.setResult("1/2-1/2");
+            overReason = Theme.t("training.drawHeld");
+            refresh();
+            SwingUtilities.invokeLater(() -> endgameFinished(GameStatus.ONGOING));
+        }
+    }
+
+    private void endgameFinished(GameStatus st) {
+        at.steinitz.tools.EndgameTrainer.Exercise ex = egExercise;
+        if (ex == null) return;
+        boolean win = ex.goal() == at.steinitz.tools.EndgameTrainer.Goal.WIN;
+        boolean success = win ? st == GameStatus.WHITE_MATES : st != GameStatus.BLACK_MATES;
+        if (success) Theme.PREFS.putInt("eg.solved." + ex.id(), Theme.PREFS.getInt("eg.solved." + ex.id(), 0) + 1);
+        String msg = (success ? "\u2713 " + Theme.t("training.solved") : "\u2717 " + Theme.t("training.failed")) + " \u2013 " + overReason;
+        showTraining(msg, success ? TRAIN_OK : TRAIN_BAD);
+        String[] opts = {Theme.t("training.again"), Theme.t("training.other"), Theme.t("training.done")};
+        int c = JOptionPane.showOptionDialog(frame, msg, Theme.t("training.endgame"), JOptionPane.DEFAULT_OPTION,
+                success ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE, null, opts, opts[0]);
+        if (c == 0) startEndgame(ex);
+        else if (c == 1) endgameTrainingDialog();
+        else endTraining(false);
+    }
+
+    /** Hinweis: im Eröffnungstraining der Zug der Linie, im Endspieltraining der beste Zug laut Tabelle/Engine. */
+    private void trainingHint() {
+        if (drill != null) {
+            int ply = game.cursor();
+            if (drill.finished(ply) || !drill.usersTurn(ply)) return;
+            drill.hintUsed();
+            int m = drill.expected(ply);
+            board2d.setHint(m);
+            board3d.setHint(m);
+            updateDrillLabel("\u2139 " + Theme.t("training.hintShown"));
+            return;
+        }
+        if (egExercise != null && !gameOver && game.board().side == Piece.WHITE) {
+            Search hs = new Search(engine.evaluator(), 16);
+            hs.setOwnBook(false);
+            hs.setTablebase(syzygy);
+            Search.SearchResult r = hs.search(game.board(), SearchLimits.movetime(600));
+            if (r != null && r.bestMove() != Move.NONE) {
+                board2d.setHint(r.bestMove());
+                board3d.setHint(r.bestMove());
+            }
+        }
     }
 
     /** Unterzeile der Uhr: Engine-Stärke bzw. Elo des Spielers. */
@@ -1042,6 +1383,7 @@ public final class SteinitzApp {
         try {
             List<Game> games = Pgn.load(fc.getSelectedFile().toPath());
             if (games.isEmpty()) return;
+            endTraining(false);
             Game g = games.get(0);
             if (games.size() > 1) {
                 String[] names = new String[games.size()];
@@ -1131,7 +1473,8 @@ public final class SteinitzApp {
 
     private void settingsDialog() {
         Dialogs.SettingsResult r = Dialogs.settings(frame, engine.threads(), Theme.PREFS.getInt("hash", 256),
-                Theme.PREFS.getInt("multipv", 3), Theme.PREFS.getInt("probeDepth", 1), Theme.PREFS.getInt("netWeight", 100));
+                Theme.PREFS.getInt("multipv", 3), Theme.PREFS.getInt("probeDepth", 1), Theme.PREFS.getInt("netWeight", 100),
+                Theme.PREFS.getBoolean("ponder", true));
         if (r == null) return;
         stopEngines();
         engine.setThreads(r.threads());
@@ -1145,6 +1488,7 @@ public final class SteinitzApp {
         Theme.PREFS.putInt("multipv", r.multipv());
         Theme.PREFS.putInt("probeDepth", r.probeDepth());
         Theme.PREFS.putInt("netWeight", r.netWeight());
+        Theme.PREFS.putBoolean("ponder", r.ponder());
         if (analysisMode) startAnalysis();
     }
 
@@ -1160,6 +1504,7 @@ public final class SteinitzApp {
         eloWhite = ng.eloWhite();
         eloBlack = ng.eloBlack();
         if (analysisMode) { analysisMode = false; analysisItem.setSelected(false); }
+        endTraining(false);
         newGame(ng.mode(), ng.humanColor(), ng.fen());
     }
 
@@ -1299,6 +1644,22 @@ public final class SteinitzApp {
             moveMs = 400;
             newGame(Mode.HUMAN_ENGINE, Piece.WHITE, null);
             onHumanMove(12, 28); // e2e4 wie per Maus
+        }
+        String demoTb = System.getProperty("steinitz.demoTb");
+        if (demoTb != null) {
+            try { setSyzygy(Syzygy.open(demoTb)); } catch (Exception ex) { ex.printStackTrace(); }
+        }
+        String demoTraining = System.getProperty("steinitz.demoTraining");
+        if ("opening".equals(demoTraining)) {
+            at.steinitz.io.Eco.Line l = at.steinitz.io.Eco.lines().stream()
+                    .filter(x -> x.name().equals("Ruy Lopez: Morphy Defense")).findFirst().orElseThrow();
+            startOpening(new Dialogs.OpeningChoice(l, Piece.WHITE, false));
+            onHumanMove(12, 28);                                    // 1.e4 richtig
+            new Timer(900, e -> { onHumanMove(6, 21); ((Timer) e.getSource()).stop(); }).start();  // 2.Sf3 richtig
+            new Timer(1900, e -> { onHumanMove(5, 26); ((Timer) e.getSource()).stop(); }).start(); // 3.Lc4? falsch
+        } else if (demoTraining != null) {
+            at.steinitz.tools.EndgameTrainer.EXERCISES.stream().filter(x -> x.id().equals(demoTraining)).findFirst()
+                    .ifPresent(this::startEndgame);
         }
         if (System.getProperty("steinitz.demo3d") != null) { threeDItem.setSelected(true); set3d(true); }
         if (System.getProperty("steinitz.demoAnalysis") != null) { analysisItem.setSelected(true); setAnalysis(true); }
