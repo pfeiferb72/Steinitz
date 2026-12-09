@@ -2,6 +2,8 @@
 
 **Austrian Chess Engine** · *Inspired by the first. Built to be the best.* · EST. 2026 · AUSTRIA
 
+Software by **Bernhard Pfeifer** · **HNP DataTech Consulting** · © 2026 Bernhard Pfeifer, HNP DataTech Consulting
+
 Steinitz ist ein Schachprogramm in Java 21: spielstarke UCI-Engine, Desktop-Oberfläche mit 2D- und 3D-Brett,
 Eröffnungsbuch (Polyglot), Endspieldatenbank (Syzygy), Multiprozessor-Suche (Lazy SMP) und eine
 Reinforcement-Learning-Pipeline (Selbstspiel → Training → A/B-Gating). Benannt nach Wilhelm Steinitz (1836–1900),
@@ -73,3 +75,9 @@ java -jar steinitz.jar --train --validate training/best.snn classical --games 10
 Steinitz is a dependency-free Java 21 chess engine and GUI: UCI (stdin/TCP), Lazy SMP, Polyglot books, Syzygy
 tablebases (WDL/DTZ, up to 7 pieces), NNUE-style evaluation with a self-play reinforcement-learning pipeline,
 2D/3D board, PGN/FEN, game analysis and engine tournaments. Build with `mvn verify` or `./build.sh`.
+
+## Copyright
+
+© 2026 Bernhard Pfeifer, HNP DataTech Consulting. Software by Bernhard Pfeifer.
+Bestandteile Dritter (Figurensatz Colin M. L. Burnett, Syzygy-Prober nach python-chess, ECO-Liste von lichess)
+unterliegen ihren eigenen Lizenzen – siehe [Lizenzhinweise](docs/Lizenzhinweise.md).

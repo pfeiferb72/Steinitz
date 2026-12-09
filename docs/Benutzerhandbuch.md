@@ -1,5 +1,7 @@
 # Benutzerhandbuch – STEINITZ 1.3.0
 
+*Software by Bernhard Pfeifer · HNP DataTech Consulting · © 2026 Bernhard Pfeifer, HNP DataTech Consulting*
+
 ## 1. Installation
 
 1. **Java 21** installieren (z. B. Eclipse Temurin 21).

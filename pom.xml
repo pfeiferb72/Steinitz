@@ -10,6 +10,16 @@
     <packaging>jar</packaging>
     <name>STEINITZ – Austrian Chess Engine</name>
     <description>Inspired by the first. Built to be the best.</description>
+    <inceptionYear>2026</inceptionYear>
+    <organization>
+        <name>HNP DataTech Consulting</name>
+    </organization>
+    <developers>
+        <developer>
+            <name>Bernhard Pfeifer</name>
+            <organization>HNP DataTech Consulting</organization>
+        </developer>
+    </developers>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
@@ -28,6 +38,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes><include>NOTICE</include></includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
+        </resources>
         <finalName>steinitz</finalName>
         <plugins>
             <plugin>
@@ -58,7 +78,13 @@
                             <archive>
                                 <manifest>
                                     <mainClass>at.steinitz.Steinitz</mainClass>
+                                    <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                                 </manifest>
+                                <manifestEntries>
+                                    <Implementation-Vendor>HNP DataTech Consulting</Implementation-Vendor>
+                                    <Built-By>Bernhard Pfeifer</Built-By>
+                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting</Copyright>
+                                </manifestEntries>
                             </archive>
                         </configuration>
                     </execution>
@@ -75,7 +101,13 @@
                             <archive>
                                 <manifest>
                                     <mainClass>at.steinitz.Steinitz</mainClass>
+                                    <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                                 </manifest>
+                                <manifestEntries>
+                                    <Implementation-Vendor>HNP DataTech Consulting</Implementation-Vendor>
+                                    <Built-By>Bernhard Pfeifer</Built-By>
+                                    <Copyright>(c) 2026 Bernhard Pfeifer, HNP DataTech Consulting</Copyright>
+                                </manifestEntries>
                             </archive>
                         </configuration>
                     </execution>

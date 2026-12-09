@@ -1,5 +1,7 @@
 # User manual – STEINITZ 1.3.0
 
+*Software by Bernhard Pfeifer · HNP DataTech Consulting · © 2026 Bernhard Pfeifer, HNP DataTech Consulting*
+
 ## Install and run
 
 Requires **Java 21**. Build with `mvn verify` (output in `target/`) or `./build.sh` / `build.bat` (output in `dist/`).

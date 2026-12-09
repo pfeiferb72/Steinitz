@@ -25,11 +25,17 @@ import java.util.Arrays;
  *   java -jar steinitz.jar --train ...     Reinforcement Learning (Selbstspiel)
  *   java -jar steinitz.jar --tournament ...| --analyze partie.pgn
  * </pre>
+ *
+ * <p>Software by Bernhard Pfeifer · HNP DataTech Consulting<br>
+ * © 2026 Bernhard Pfeifer, HNP DataTech Consulting</p>
  */
 public final class Steinitz {
     public static final String NAME = "Steinitz";
     public static final String VERSION = "1.3.0";
     public static final String AUTHOR = "Bernhard Pfeifer";
+    public static final String COMPANY = "HNP DataTech Consulting";
+    public static final String CREDIT = "Software by " + AUTHOR + " · " + COMPANY;
+    public static final String COPYRIGHT = "© 2026 " + AUTHOR + ", " + COMPANY;
     public static final String TAGLINE = "Inspired by the first. Built to be the best.";
     public static final String BANNER = "♚ STEINITZ · Austrian Chess Engine · EST. 2026 · AUSTRIA";
 
@@ -74,7 +80,7 @@ public final class Steinitz {
             case "--train" -> Trainer.main(Arrays.copyOfRange(args, 1, args.length));
             case "--tournament" -> Tournament.main(Arrays.copyOfRange(args, 1, args.length));
             case "--analyze" -> Analysis.main(Arrays.copyOfRange(args, 1, args.length));
-            case "--version" -> System.out.println(NAME + " " + VERSION + " – " + TAGLINE);
+            case "--version" -> System.out.println(NAME + " " + VERSION + " – " + TAGLINE + "\n" + COPYRIGHT);
             default -> help();
         }
     }
@@ -91,7 +97,7 @@ public final class Steinitz {
     private static void uci() throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
-        out.println(NAME + " " + VERSION + " – " + TAGLINE);
+        out.println(NAME + " " + VERSION + " – " + TAGLINE + " – " + COPYRIGHT);
         new UciSession(in, out).run();
     }
 
@@ -101,7 +107,7 @@ public final class Steinitz {
     }
 
     private static void help() {
-        System.out.println(BANNER + "\n" + TAGLINE + "\n\n"
+        System.out.println(BANNER + "\n" + TAGLINE + "\n" + CREDIT + "\n" + COPYRIGHT + "\n\n"
                 + "Verwendung:\n"
                 + "  java -jar steinitz.jar                    GUI starten\n"
                 + "  java -jar steinitz.jar --uci              UCI über stdin/stdout\n"

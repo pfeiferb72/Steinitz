@@ -1,0 +1,11 @@
+STEINITZ – Austrian Chess Engine
+Inspired by the first. Built to be the best. · EST. 2026 · AUSTRIA
+
+Software by Bernhard Pfeifer · HNP DataTech Consulting
+Copyright © 2026 Bernhard Pfeifer, HNP DataTech Consulting
+
+Bestandteile Dritter behalten ihre eigenen Lizenzen:
+- Figurensatz „Colin M. L. Burnett“ (Wikimedia Commons, BSD/GFDL/GPL – hier BSD mit Namensnennung)
+- Syzygy-Prober: Portierung nach python-chess (Niklas Fiekas) / Ronald de Man (GPL-3.0)
+- ECO-Eröffnungsliste: lichess-org/chess-openings (CC0)
+Details: docs/Lizenzhinweise.md

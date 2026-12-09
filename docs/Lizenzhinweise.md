@@ -1,5 +1,8 @@
 # Lizenzhinweise
 
+**Urheber:** © 2026 Bernhard Pfeifer, HNP DataTech Consulting – Software by Bernhard Pfeifer.
+Das Copyright gilt für den eigenen Code von Steinitz; die unten genannten Bestandteile Dritter behalten ihre Lizenzen.
+
 Steinitz hat **keine Laufzeit-Abhängigkeiten** außer dem JDK 21. Für Tests wird JUnit 5 (EPL-2.0) verwendet.
 
 ## Wichtig: Syzygy-Prober (Entscheidung erforderlich)

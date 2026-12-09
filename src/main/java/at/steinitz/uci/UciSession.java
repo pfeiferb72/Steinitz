@@ -74,7 +74,7 @@ public final class UciSession {
         switch (t[0]) {
             case "uci" -> {
                 send("id name " + Steinitz.NAME + " " + Steinitz.VERSION);
-                send("id author " + Steinitz.AUTHOR);
+                send("id author " + Steinitz.AUTHOR + ", " + Steinitz.COMPANY);
                 send("option name Hash type spin default 256 min 1 max 65536");
                 send("option name Threads type spin default 1 min 1 max " + Search.MAX_THREADS);
                 send("option name MultiPV type spin default 1 min 1 max 256");

@@ -297,8 +297,11 @@ public final class SteinitzApp {
         left.setOpaque(false);
         left.add(title);
         left.add(sub);
-        JLabel est = new JLabel("EST. 2026 · AUSTRIA");
-        est.setFont(Theme.font(Font.BOLD, 12));
+        JLabel est = new JLabel("<html><div style='text-align:right'><b>EST. 2026 · AUSTRIA</b><br>"
+                + "<span style='font-size:90%'>" + Steinitz.CREDIT + "</span><br>"
+                + "<span style='font-size:90%'>" + Steinitz.COPYRIGHT + "</span></div></html>");
+        est.setFont(Theme.font(Font.PLAIN, 11));
+        est.setHorizontalAlignment(SwingConstants.RIGHT);
         est.setForeground(new Color(0xC9, 0xB5, 0x92));
         h.add(left, BorderLayout.WEST);
         h.add(est, BorderLayout.EAST);
@@ -1370,7 +1373,9 @@ public final class SteinitzApp {
                         + Theme.t("app.tagline") + "</i><br><br>Version " + Steinitz.VERSION + " · EST. 2026 · AUSTRIA<br>"
                         + "Benannt nach Wilhelm Steinitz (1836–1900), dem ersten offiziellen Schachweltmeister.<br><br>"
                         + "UCI · Lazy SMP · Polyglot · Syzygy · NNUE-artige Bewertung · Reinforcement Learning<br>"
-                        + "Java " + System.getProperty("java.version") + " · " + Runtime.getRuntime().availableProcessors() + " Kerne</div></html>",
+                        + "Java " + System.getProperty("java.version") + " · " + Runtime.getRuntime().availableProcessors() + " Kerne<br><br>"
+                        + "<b>" + Steinitz.CREDIT + "</b><br>" + Steinitz.COPYRIGHT + "<br>"
+                        + "<span style='font-size:90%'>" + Theme.t("about.thirdParty") + "</span></div></html>",
                 Theme.t("help.about"), JOptionPane.PLAIN_MESSAGE, new ImageIcon(icon(72)));
     }
 
