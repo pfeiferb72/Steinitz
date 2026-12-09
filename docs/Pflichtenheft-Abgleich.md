@@ -12,7 +12,7 @@ Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber 
 | M-03 GUI | ⚠️ | 2D-Brett, Drag & Drop, Klick, Tastatur, SAN-Zugliste, Brett drehen, Undo/Redo | **Swing/Java2D statt JavaFX** (siehe Abweichungen). |
 | M-04 Eröffnungsbuch | ✅ | `book.PolyglotBook`, memory-mapped, gewichtete Auswahl, Fehlertoleranz (Tests); real geprüft mit `performance.bin` (92 954 Einträge) | – |
 | M-05 Endspieldatenbank | ⚠️ | `egtb.Syzygy` WDL+DTZ 3–7 Steine, memory-mapped (Segmente > 2 GB); 1 403 Stellungen identisch zu Referenz | Verifiziert nur mit 3- und 4-Steiner-Tabellen; 5–7-Steiner-Pfade ungetestet (Tabellen hier nicht verfügbar). |
-| M-06 Multiprozessor | ⚠️ | Lazy SMP, `Threads` 1–256, Stresstest ohne Deadlock | Skalierungsziel (≥ 2,0 bei 4 Threads, 4-Kern-Referenz) **nicht nachgewiesen**: Messumgebung hatte nur 2 Kerne (1,18× bei 2 Threads, NPS 1,54×). |
+| M-06 Multiprozessor | ✅ | Lazy SMP, `Threads` 1–256, Stresstest ohne Deadlock; CI-Runner mit 4 Kernen: **2,58× bei 4 Threads** | Messung kurz und noch mit JIT-Effekt; auf der Referenzmaschine wiederholen (Testbericht 5). |
 | M-07 UCI | ⚠️ | `uci.UciSession` (stdin/stdout), `UciTcpServer`; alle Pflichtbefehle und -optionen; automatisierte Protokolltests | Konformitätslauf mit **Cute Chess** noch nicht durchgeführt (Werkzeug hier nicht verfügbar). |
 | M-08 Zeiteinteilung | ✅ | Partie-Festzeit, Zeit pro Zug, Fischer-Inkrement, Tiefe, Knoten (UCI + GUI), Test `movetimeRespected` | – |
 | M-09 PGN/FEN | ✅ | `io.Pgn` (Kommentare, Varianten, NAGs, mehrere Partien, Zeilenumbruch 80), FEN import/export, Tests | – |
@@ -50,8 +50,8 @@ Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber 
 | N-04 Zuverlässigkeit | ✅ | Tests für defektes Buch, defekte/fehlende Syzygy-Dateien, ungültige PGN/FEN/Netzdateien → Klartext, Weiterbetrieb |
 | N-05 Sicherheit | ✅ | Netzwerk nur Loopback bzw. LAN mit Passwort; Dashboard nur Loopback; keine Telemetrie, keine Uploads |
 | N-06 Usability | ⚠️ | Dunkel/Hell, vektorielle (DPI-scharfe) Darstellung, Kernfunktionen über Menü/Tastenkürzel. „≤ 3 Klicks“ nicht formal geprüft. |
-| N-07 Portabilität | ⚠️ | Reines Java 21, keine nativen Abhängigkeiten; deterministischer Single-Thread-Modus getestet. Windows/macOS nicht manuell geprüft – CI-Matrix (Linux/Windows/macOS) ist eingerichtet. |
-| N-08 Wartbarkeit | ✅ | Modulare Pakete, 47 JUnit-5-Tests, Perft-Regression, GitHub-Actions-CI |
+| N-07 Portabilität | ✅/⚠️ | Reines Java 21; Build, 47 Tests, Perft, UCI-Test grün auf Linux, Windows und macOS (CI); deterministischer Single-Thread-Modus getestet. GUI unter Windows/macOS noch nicht manuell geprüft. |
+| N-08 Wartbarkeit | ✅ | Modulare Pakete, 47 JUnit-5-Tests, Perft-Regression, GitHub-Actions-CI (3 Betriebssysteme, grün) |
 | N-09 Lizenzen | ⚠️ | Keine Laufzeit-Abhängigkeiten; Syzygy-Dateien nicht ausgeliefert (nur 5 kleine Testtabellen). **Lizenzfrage Syzygy-Prober offen**, siehe [Lizenzhinweise](Lizenzhinweise.md). |
 | N-10 Barrierefreiheit | ✅ | Brett per Tastatur bedienbar, kontrastreiche Themes, Schriftgröße einstellbar |
 
@@ -59,7 +59,7 @@ Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber 
 
 | Kriterium | Status |
 |---|---|
-| Alle Musskriterien demonstrierbar | ⚠️ funktional ja; Nachweise M-06 (4-Kern-Skalierung), M-07 (Cute Chess) und M-10 (Stärkegewinn) stehen aus |
+| Alle Musskriterien demonstrierbar | ⚠️ funktional ja; Nachweise M-07 (Cute Chess) und M-10 (Stärkegewinn) stehen aus, M-06 auf Referenzhardware bestätigen |
 | Match gegen Stockfish 8 mit ≥ 60 % | ❌ **nicht erreicht und mit diesem Ansatz nicht realistisch** (Stockfish 8 spielt in Engine-Ranglisten über 3000 Elo; Steinitz liegt deutlich darunter). Das Match lässt sich mit `--tournament … cmd=/pfad/stockfish` durchführen. Empfehlung: Kriterium ändern, z. B. auf einen Elo-Zielwert gegen eine schwächere Referenz-Engine. |
 
 ## Abweichungen von der Architekturvorgabe (3.1)

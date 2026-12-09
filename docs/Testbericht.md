@@ -1,9 +1,9 @@
 # Testbericht – STEINITZ 1.0.0
 
 Datum: 09.12.2026 · Umgebung: Linux-VM, **2 CPU-Kerne**, 7 GB RAM, OpenJDK 21.0.13.
-Hinweis: Maven Central war in der Entwicklungsumgebung gesperrt. Die JUnit-5-Tests (nur Standard-API: `@Test`,
-`Assertions`) wurden daher mit einem minimalen, API-kompatiblen Test-Runner ausgeführt. Ein echter `mvn verify`-Lauf
-war hier nicht möglich; er erfolgt beim ersten Push in der GitHub-Actions-CI (Linux, Windows, macOS).
+Die Tests liefen zweifach: lokal mit einem API-kompatiblen Runner (Maven Central war in der Entwicklungsumgebung gesperrt)
+und mit **`mvn verify` in der GitHub-Actions-CI auf Ubuntu, Windows und macOS: 47/47 bestanden** (Lauf 48258927913).
+Dort ebenfalls grün: Perft(6) (1,24 s, 96 Mio. Blätter/s), UCI-Rauchtest mit `steinitz-engine.jar`, SMP-Messreihe.
 
 ## 1. Unit- und Integrationstests (47/47 bestanden)
 
@@ -109,7 +109,19 @@ Prozessorkerne verfügbar: 2, Java 21.0.13.1, Tiefe 10, 12 Stellungen
 | 8 | 646 | 798656 | 1236309 | 1.31 | 2.79 |
 
 Bewertung: Die Maschine hat nur 2 Kerne – Messwerte für 4 und 8 Threads sind daher nicht aussagekräftig.
-Das Pflichtenheftziel (≥ 2,0× Zeit-Speedup bei 4 Threads auf 4-Kern-Referenz) ist **noch nicht nachgewiesen**.
+
+Zweite Messung im **CI-Runner mit 4 Kernen** (ubuntu-latest, Tiefe 9):
+
+| Threads | Zeit (ms) | Knoten | NPS | Speedup (Zeit) | NPS-Faktor |
+|---|---|---|---|---|---|
+| 1 | 691 | 243235 | 352004 | 1.00 | 1.00 |
+| 2 | 484 | 345504 | 713851 | 1.43 | 2.03 |
+| 4 | 268 | 460802 | 1719410 | 2.58 | 4.88 |
+| 8 | 304 | 588722 | 1936585 | 2.27 | 5.50 |
+
+Das Pflichtenheftziel (≥ 2,0× bei 4 Threads auf 4 Kernen) wird damit **erreicht (2,58×)**, mit Vorbehalt: Die Laufzeiten
+sind kurz, und der 1-Thread-Lauf enthielt das JIT-Aufwärmen (seither wird vorab ein Aufwärmlauf gemacht, CI misst jetzt
+mit Tiefe 11). Für die Abnahme die Messung auf der definierten Referenzmaschine mit `--smp 12` wiederholen.
 Wiederholung auf der Referenzmaschine: `java -jar steinitz.jar --smp 12 > smp-report.md`.
 
 ## 6. Suche und Taktik

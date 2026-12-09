@@ -56,6 +56,7 @@ public final class Bench {
                 cores, System.getProperty("java.version"), depth, POSITIONS.length));
         sb.append("| Threads | Zeit (ms) | Knoten | NPS | Speedup (Zeit) | NPS-Faktor |\n|---|---|---|---|---|---|\n");
         long baseMs = 0, baseNps = 0;
+        run(Math.min(depth, 8), 1, null); // JIT-Aufwärmlauf, damit der 1-Thread-Wert nicht benachteiligt wird
         for (int t : threadCounts) {
             Result r = run(depth, t, null);
             if (baseMs == 0) { baseMs = r.ms; baseNps = r.nps; }
