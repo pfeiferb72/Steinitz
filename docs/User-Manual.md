@@ -1,4 +1,4 @@
-# User manual – STEINITZ 1.1.0
+# User manual – STEINITZ 1.2.0
 
 ## Install and run
 
@@ -27,6 +27,10 @@ Start the GUI with `java -jar steinitz.jar`; switch the language under *Ansicht 
 
 Engine → *Load opening book…* (Polyglot `.bin`). Engine → *Choose Syzygy folder…* (`.rtbw`/`.rtbz`, 3–7 pieces).
 UCI: `BookFile`, `OwnBook`, `SyzygyPath` (several folders separated by `;` on Windows or `:` elsewhere), `SyzygyProbeDepth`.
+
+Opening display: above the move list Steinitz shows the ECO code and name (e.g. "B20 · Sicilian Defense"), marks
+book moves ("book move", italic in the move list) and writes `ECO`/`Opening` tags when saving PGN. Names come from a
+built-in ECO list (about 3,400 lines), matched by position so transpositions are recognised.
 
 ## UCI
 

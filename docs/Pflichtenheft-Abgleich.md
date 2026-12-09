@@ -64,6 +64,7 @@ Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ um
 | Anzeige der Engine-Elo | Unterzeile der Uhr: „Engine · Elo 1800“ bzw. „volle Stärke (2850)“ |
 | Elo-Wertung des Benutzers | `tools.PlayerRating` (Elo-Formel, K = 40/20, Verlauf in `~/.steinitz/elo.csv`), Anzeige an der Uhr, Dialog mit Diagramm |
 | Durch die Züge navigieren | Navigationsleiste unter dem Brett, Pfeiltasten, auch nach Partieende |
+| Name der Eröffnung beim Buchspiel | ECO-Klassifikation (`io.Eco`, lichess-Daten CC0) über der Zugliste, Buchzüge markiert, PGN-Tags ECO/Opening, UCI-Meldung |
 
 ## Abnahmekriterien (7.2)
 

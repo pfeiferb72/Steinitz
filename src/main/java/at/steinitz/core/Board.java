@@ -374,6 +374,9 @@ public final class Board {
 
     public int capturedAt(int idx) { return hCaptured[idx]; }
 
+    /** Zobrist-Schlüssel der Stellung vor Halbzug {@code idx} der Historie (0 = Ausgangsstellung). */
+    public long hashAt(int idx) { return hHash[idx]; }
+
     public int moveAt(int idx) { return hMove[idx]; }
 
     // ------------------------------------------------------------------ Remis

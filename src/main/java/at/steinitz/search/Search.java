@@ -190,7 +190,10 @@ public final class Search {
         if (ownBook && bk != null && !limits.infinite && limits.searchMoves.isEmpty()) {
             int bm = bk.pick(pos, random);
             if (bm != Move.NONE) {
-                l.onString("Buchzug " + Move.uci(bm));
+                Board after = pos.copy();
+                after.makeMove(bm);
+                at.steinitz.io.Eco.Entry eco = at.steinitz.io.Eco.classify(after);
+                l.onString("Buchzug " + Move.uci(bm) + (eco != null ? " (" + eco.eco() + " " + eco.name() + ")" : ""));
                 lastResult = new SearchResult(bm, Move.NONE, 0, 0, 0, new int[]{bm});
                 waitUntilStopped();
                 l.onBestMove(bm, Move.NONE);

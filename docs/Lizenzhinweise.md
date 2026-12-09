@@ -26,6 +26,7 @@ Bis zur Entscheidung enthält das Repository bewusst **keine LICENSE-Datei**.
 | Figuren-Feld-Tabellen (`eval/Evaluator.java`) | „Simplified Evaluation Function“ (Tomasz Michniewski, Chess Programming Wiki), Materialwerte nach PeSTO | Allgemein verwendete Zahlenwerte |
 | Testtabellen `src/test/resources/syzygy` (KQvK, KRvK, KPvK, KBvK, KNvK) | Syzygy-Tabellen aus den Testdaten von python-chess | Nur Testdaten, nicht Teil der Auslieferung |
 | Figurensatz „Colin M. L. Burnett“ (`gui/BurnettPieces.java`) | Colin M. L. Burnett, Wikimedia Commons (SVG, über python-chess) | Lizenz laut Wikimedia Commons: GFDL, BSD und GPL (wahlweise); hier unter BSD mit Namensnennung verwendet |
+| ECO-Eröffnungsnamen (`src/main/resources/at/steinitz/io/openings.tsv`) | lichess-org/chess-openings | CC0 1.0 (gemeinfrei) |
 | Alternativer Figurensatz | Unicode-Glyphen der installierten Systemschrift | keine eingebetteten Grafiken |
 
 ## Endspieldatenbanken und Eröffnungsbücher

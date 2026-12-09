@@ -86,6 +86,8 @@ public final class SteinitzApp {
     private boolean ratingApplied;    // Wertung für diese Partie bereits eingetragen
     private String unratedReason = "";
     private boolean lostOnTime;
+    private final JLabel openingLabel = new JLabel(" ");
+    private final java.util.Set<Integer> bookPlies = new java.util.HashSet<>(); // Halbzüge, die aus dem Buch kamen
     private Syzygy syzygy;
     private String netName;
 
@@ -113,6 +115,7 @@ public final class SteinitzApp {
         frame.setLocationByPlatform(true);
         frame.setVisible(true);
         new Timer(100, e -> tick()).start();
+        new Thread(() -> { at.steinitz.io.Eco.table(); SwingUtilities.invokeLater(this::refresh); }, "eco-laden").start();
         newGame(Mode.HUMAN_ENGINE, Piece.WHITE, null);
         String shot = System.getProperty("steinitz.screenshot");
         if (shot != null) screenshotDemo(shot);
@@ -174,7 +177,14 @@ public final class SteinitzApp {
             }
         });
         JScrollPane moveScroll = new JScrollPane(moveTable);
-        side.add(card(Theme.t("label.moves"), moveScroll, 1.0));
+        openingLabel.setFont(Theme.font(Font.BOLD, 13));
+        openingLabel.setForeground(Theme.accent());
+        openingLabel.setBorder(new EmptyBorder(0, 2, 6, 2));
+        JPanel movesBox = new JPanel(new BorderLayout());
+        movesBox.setOpaque(false);
+        movesBox.add(openingLabel, BorderLayout.NORTH);
+        movesBox.add(moveScroll, BorderLayout.CENTER);
+        side.add(card(Theme.t("label.moves"), movesBox, 1.0));
 
         moveInput.setToolTipText(Theme.t("label.enterMove"));
         moveInput.addActionListener(e -> typedMove());
@@ -310,7 +320,7 @@ public final class SteinitzApp {
         g.addSeparator();
         g.add(item(Theme.t("game.loadPgn"), KeyStroke.getKeyStroke(KeyEvent.VK_O, ctrl), e -> loadPgn()));
         g.add(item(Theme.t("game.savePgn"), KeyStroke.getKeyStroke(KeyEvent.VK_S, ctrl), e -> savePgn()));
-        g.add(item(Theme.t("game.copyPgn"), null, e -> copy(Pgn.write(game))));
+        g.add(item(Theme.t("game.copyPgn"), null, e -> { tagOpening(); copy(Pgn.write(game)); }));
         g.add(item(Theme.t("game.copyFen"), KeyStroke.getKeyStroke(KeyEvent.VK_C, ctrl | InputEvent.SHIFT_DOWN_MASK), e -> copy(game.board().fen())));
         g.add(item(Theme.t("game.pasteFen"), KeyStroke.getKeyStroke(KeyEvent.VK_V, ctrl | InputEvent.SHIFT_DOWN_MASK), e -> pasteFen()));
         g.addSeparator();
@@ -490,6 +500,7 @@ public final class SteinitzApp {
         rated = m == Mode.HUMAN_ENGINE && (fen == null || fen.isBlank());
         unratedReason = rated ? "" : (m == Mode.HUMAN_ENGINE ? Theme.t("rating.reasonFen") : "");
         evals.clear();
+        bookPlies.clear();
         annotations.clear();
         engine.newGame();
         lastTick = System.currentTimeMillis();
@@ -556,6 +567,8 @@ public final class SteinitzApp {
         if (!wasAtEnd && gameOver) { gameOver = false; overReason = null; lostOnTime = false; }
         int side = game.board().side;
         if (tc == Tc.GAME && wasAtEnd && !analysisMode) clock[side] += incMs;
+        final int newPly = game.cursor();
+        bookPlies.removeIf(p -> p >= newPly);
         game.play(move);
         if (evalWhite != null) evals.put(game.length(), evalWhite);
         annotations.remove(game.length() - 1);
@@ -632,8 +645,11 @@ public final class SteinitzApp {
             }
             @Override public void onBestMove(int best, int ponder) {
                 Search.SearchResult r = engine.lastResult();
+                // Buchzug: Ergebnis ohne Suche (Tiefe 0, keine Knoten)
+                boolean fromBook = r != null && r.depth() == 0 && r.nodes() == 0 && best != Move.NONE;
                 SwingUtilities.invokeLater(() -> {
                     if (token != searchToken || best == Move.NONE) return;
+                    if (fromBook) pendingBookPly = game.length();
                     Integer ev = r != null && r.depth() > 0 ? (side == Piece.WHITE ? r.score() : -r.score()) : null;
                     if (ev != null) ev = Math.max(-3000, Math.min(3000, ev));
                     if (mode == Mode.ENGINE_ENGINE) {
@@ -650,6 +666,7 @@ public final class SteinitzApp {
     }
 
     private Integer evalsPending;
+    private int pendingBookPly = -1;
 
     private void moveNow() {
         if (engine.isRunning()) { engine.stop(); return; }
@@ -937,7 +954,34 @@ public final class SteinitzApp {
 
     // ------------------------------------------------------------------ Anzeige
 
+    /** Eröffnungsanzeige: ECO-Code und Name der zuletzt erreichten benannten Stellung, Hinweis bei Buchzügen. */
+    private void updateOpening(Board b) {
+        at.steinitz.io.Eco.Entry e = at.steinitz.io.Eco.classify(b);
+        if (e == null) {
+            openingLabel.setText(game.length() == 0 || game.cursor() == 0 ? " " : Theme.t("opening.unknown"));
+            return;
+        }
+        String txt = "\u265E " + e.label(Theme.lang());
+        int ply = game.cursor() - 1;
+        if (ply >= 0 && bookPlies.contains(ply)) txt += "  \u00B7  " + Theme.t("opening.book");
+        openingLabel.setText(txt);
+        openingLabel.setToolTipText(e.eco() + " " + e.name());
+    }
+
+    /** Setzt die PGN-Tags ECO und Opening anhand der Partie. */
+    private void tagOpening() {
+        at.steinitz.io.Eco.Entry e = at.steinitz.io.Eco.classify(game.boardAt(game.length()));
+        if (e != null) {
+            game.tags.put("ECO", e.eco());
+            game.tags.put("Opening", e.name());
+        }
+    }
+
     private void refresh() {
+        if (pendingBookPly >= 0 && game.length() > pendingBookPly) {
+            bookPlies.add(pendingBookPly);
+            pendingBookPly = -1;
+        }
         Board b = game.board();
         int last = game.cursor() > 0 ? game.moves().get(game.cursor() - 1) : Move.NONE;
         board2d.setPosition(b, last);
@@ -950,6 +994,7 @@ public final class SteinitzApp {
         if (row >= 0) moveTable.scrollRectToVisible(moveTable.getCellRect(row, 0, true));
         updateGraph();
         updateClocks();
+        updateOpening(b);
         String modeName = switch (mode) {
             case HUMAN_ENGINE -> Theme.t("mode.humanEngine");
             case ENGINE_ENGINE -> Theme.t("mode.engineEngine");
@@ -1027,6 +1072,7 @@ public final class SteinitzApp {
         fc.setSelectedFile(new File("steinitz-partie.pgn"));
         if (fc.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
         try {
+            tagOpening();
             Pgn.save(fc.getSelectedFile().toPath(), List.of(game));
             status(Theme.t("msg.loaded") + ": " + fc.getSelectedFile());
         } catch (Exception e) {
@@ -1170,6 +1216,7 @@ public final class SteinitzApp {
             l.setBorder(new EmptyBorder(0, 8, 0, 4));
             l.setBackground(ply >= 0 && ply == game.cursor() - 1 ? Theme.accent() : Theme.panel());
             l.setForeground(col == 0 ? Theme.muted() : ply >= 0 && ply == game.cursor() - 1 ? Color.BLACK : Theme.text());
+            if (ply >= 0 && bookPlies.contains(ply)) l.setFont(l.getFont().deriveFont(Font.ITALIC));
             String a = annotations.get(ply);
             if (a != null && ply != game.cursor() - 1)
                 l.setForeground(a.equals("??") ? new Color(0xE0, 0x50, 0x40) : a.equals("?") ? new Color(0xE0, 0x90, 0x40) : new Color(0xD0, 0xC0, 0x50));
@@ -1243,6 +1290,10 @@ public final class SteinitzApp {
         for (String m : moves) game.play(game.board().parseUci(m));
         evals.put(2, 20); evals.put(4, 35); evals.put(6, 28); evals.put(8, 40);
         refresh();
+        String demoBook = System.getProperty("steinitz.demoBook");
+        if (demoBook != null) {
+            try { setBook(PolyglotBook.open(Path.of(demoBook))); } catch (Exception ex) { ex.printStackTrace(); }
+        }
         if (System.getProperty("steinitz.demoPlay") != null) {
             tc = Tc.MOVE;
             moveMs = 400;

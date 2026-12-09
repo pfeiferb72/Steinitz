@@ -37,7 +37,7 @@ In Arena, Cute Chess, Banksia o. Ä. als UCI-Engine `scripts/steinitz-uci.sh` bz
 | Parallelität | Lazy SMP, 1–256 Threads, deterministischer Single-Thread-Modus |
 | Bewertung | Klassisch (Tapered Eval) + NNUE-artiges Netz (768→H→1, natives `.snn`-Format) |
 | Spielstärke | `UCI_LimitStrength`/`UCI_Elo` 800–2850 (Knoten-/Tiefenlimit + gewichtete Zugwahl) |
-| Eröffnungsbuch | Polyglot `.bin` (memory-mapped, gewichtete Zufallsauswahl) |
+| Eröffnungsbuch | Polyglot `.bin` (memory-mapped, gewichtete Zufallsauswahl); Anzeige der Eröffnung mit ECO-Code und Namen (ca. 3 400 Varianten) |
 | Endspieldatenbank | Syzygy WDL/DTZ bis 7 Steine, memory-mapped, tabellenperfektes Spiel an der Wurzel |
 | Protokoll | UCI über stdin/stdout und TCP (Loopback, LAN nur mit Passwort) |
 | Dateiformate | PGN (Import/Export, Kommentare, Varianten), FEN |

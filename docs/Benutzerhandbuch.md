@@ -1,4 +1,4 @@
-# Benutzerhandbuch – STEINITZ 1.1.0
+# Benutzerhandbuch – STEINITZ 1.2.0
 
 ## 1. Installation
 
@@ -51,7 +51,17 @@ Steinitz führt eine Elo-Zahl für dich, sobald du gegen die Engine spielst.
 ## 3. Eröffnungsbuch
 
 Engine → *Eröffnungsbuch laden…* und eine Polyglot-Datei (`.bin`) wählen. Die Engine wählt Buchzüge gewichtet zufällig,
-danach rechnet sie selbst. Defekte Dateien werden mit einer Meldung abgelehnt; die Engine spielt ohne Buch weiter.
+danach rechnet sie selbst.
+
+**Eröffnungsanzeige:** Über der Zugliste steht die erkannte Eröffnung mit ECO-Code und Namen, z. B.
+„B20 · Sizilianische Verteidigung“ oder „D06 · Damengambit“. Hat die Engine den letzten Zug aus dem Buch gespielt, steht
+dahinter „Buchzug“; Buchzüge erscheinen in der Zugliste kursiv. Nach dem Verlassen der bekannten Theorie bleibt die zuletzt
+erkannte Eröffnung stehen. Die Erkennung arbeitet über die Stellung, Zugumstellungen werden also richtig zugeordnet.
+Die Namen stammen aus einer eingebauten ECO-Liste mit rund 3 400 Varianten; die Eröffnungsfamilie wird auf Deutsch
+angezeigt, Variantennamen bleiben englisch. Beim Speichern als PGN werden die Tags `ECO` und `Opening` gesetzt; per UCI
+meldet die Engine Buchzüge als `info string Buchzug e7e5 (C20 King's Pawn Game)`.
+
+Hinweis: Polyglot-Bücher selbst enthalten keine Eröffnungsnamen – die Bezeichnung kommt aus der ECO-Liste. Defekte Dateien werden mit einer Meldung abgelehnt; die Engine spielt ohne Buch weiter.
 Per UCI: `setoption name BookFile value C:\Buecher\buch.bin` und `setoption name OwnBook value true`.
 
 ## 4. Endspieldatenbank (Syzygy)
