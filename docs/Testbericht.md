@@ -110,19 +110,20 @@ Prozessorkerne verfügbar: 2, Java 21.0.13.1, Tiefe 10, 12 Stellungen
 
 Bewertung: Die Maschine hat nur 2 Kerne – Messwerte für 4 und 8 Threads sind daher nicht aussagekräftig.
 
-Zweite Messung im **CI-Runner mit 4 Kernen** (ubuntu-latest, Tiefe 9):
+Messung im **CI-Runner mit 4 Kernen** (ubuntu-latest, Tiefe 11, mit JIT-Aufwärmlauf, CI-Lauf 48259193673):
 
 | Threads | Zeit (ms) | Knoten | NPS | Speedup (Zeit) | NPS-Faktor |
 |---|---|---|---|---|---|
-| 1 | 691 | 243235 | 352004 | 1.00 | 1.00 |
-| 2 | 484 | 345504 | 713851 | 1.43 | 2.03 |
-| 4 | 268 | 460802 | 1719410 | 2.58 | 4.88 |
-| 8 | 304 | 588722 | 1936585 | 2.27 | 5.50 |
+| 1 | 766 | 671388 | 876485 | 1.00 | 1.00 |
+| 2 | 504 | 791580 | 1570595 | 1.52 | 1.79 |
+| 4 | 455 | 1105204 | 2429019 | 1.68 | 2.77 |
+| 8 | 450 | 1397026 | 3104502 | 1.70 | 3.54 |
 
-Das Pflichtenheftziel (≥ 2,0× bei 4 Threads auf 4 Kernen) wird damit **erreicht (2,58×)**, mit Vorbehalt: Die Laufzeiten
-sind kurz, und der 1-Thread-Lauf enthielt das JIT-Aufwärmen (seither wird vorab ein Aufwärmlauf gemacht, CI misst jetzt
-mit Tiefe 11). Für die Abnahme die Messung auf der definierten Referenzmaschine mit `--smp 12` wiederholen.
-Wiederholung auf der Referenzmaschine: `java -jar steinitz.jar --smp 12 > smp-report.md`.
+Ergebnis: **1,68× bei 4 Threads – das Pflichtenheftziel (≥ 2,0×) ist nicht erreicht.** Die Knotenrate skaliert gut
+(2,8×), aber Lazy SMP setzt die zusätzliche Rechenleistung noch nicht ausreichend in Zeitgewinn bis zur Zieltiefe um.
+(Ein erster Lauf ohne Aufwärmen zeigte 2,58×; dieser Wert war durch die JIT-Kompilierung im 1-Thread-Lauf verfälscht.)
+Ansatzpunkte: stärkere Diversifizierung der Helfer-Threads, Tiefenabstimmung über die TT, Messung bei größerer Tiefe
+(Lazy SMP skaliert bei längeren Suchen typischerweise besser).
 
 ## 6. Suche und Taktik
 
