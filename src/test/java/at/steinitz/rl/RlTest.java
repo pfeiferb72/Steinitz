@@ -30,6 +30,28 @@ class RlTest {
     }
 
     @Test
+    void legacyNetworksStillLoad() throws Exception {
+        // Altes Format SNN1: 768 Eingaben, unbegrenzte lineare Ausgabe
+        Network old = new Network(8, 768);
+        old.bounded = false;
+        old.outScale = 400;
+        old.b2 = 0.1f;
+        File f = Files.createTempFile("old", ".snn").toFile();
+        old.save(f);
+        Network back = Network.load(f);
+        assertEquals(768, back.inputs);
+        assertFalse(back.bounded);
+        assertEquals(40, back.evaluateWhite(new Board()));
+    }
+
+    @Test
+    void correctionIsBounded() {
+        Network n = Network.random(16, 1);
+        n.b2 = 50f; // extrem
+        assertTrue(Math.abs(n.evaluateWhite(new Board())) <= n.outScale + 0.5);
+    }
+
+    @Test
     void trainerReducesLoss() {
         // Synthetische Aufgabe: Weiß gewinnt genau dann, wenn ein weißer Bauer auf der 7. Reihe steht.
         Evaluator ev = new Evaluator();

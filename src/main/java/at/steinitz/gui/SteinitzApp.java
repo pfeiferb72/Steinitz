@@ -81,6 +81,11 @@ public final class SteinitzApp {
     private final Map<Integer, Integer> evals = new HashMap<>();
     private final Map<Integer, String> annotations = new HashMap<>();
     private PolyglotBook book;
+    private final at.steinitz.tools.PlayerRating rating = new at.steinitz.tools.PlayerRating(at.steinitz.tools.PlayerRating.defaultFile());
+    private boolean rated;            // Partie zählt für die Elo-Wertung
+    private boolean ratingApplied;    // Wertung für diese Partie bereits eingetragen
+    private String unratedReason = "";
+    private boolean lostOnTime;
     private Syzygy syzygy;
     private String netName;
 
@@ -120,10 +125,22 @@ public final class SteinitzApp {
 
         boardCards.add(board2d, "2d");
         boardCards.add(board3d, "3d");
-        boardCards.setBorder(new EmptyBorder(10, 10, 10, 10));
+        boardCards.setBorder(new EmptyBorder(10, 10, 4, 10));
         boardCards.setBackground(Theme.bg());
-        for (BoardComponent b : new BoardComponent[]{board2d, board3d}) b.setMoveListener(this::onHumanMove);
-        root.add(boardCards, BorderLayout.CENTER);
+        for (BoardComponent b : new BoardComponent[]{board2d, board3d}) {
+            b.setMoveListener(this::onHumanMove);
+            b.setNavigationListener(new BoardComponent.NavigationListener() {
+                @Override public void back() { navigate(game.cursor() - 1); }
+                @Override public void forward() { navigate(game.cursor() + 1); }
+                @Override public void first() { navigate(0); }
+                @Override public void last() { navigate(game.length()); }
+            });
+        }
+        JPanel center = new JPanel(new BorderLayout());
+        center.setBackground(Theme.bg());
+        center.add(boardCards, BorderLayout.CENTER);
+        center.add(navigationBar(), BorderLayout.SOUTH);
+        root.add(center, BorderLayout.CENTER);
 
         JPanel side = new JPanel();
         side.setLayout(new BoxLayout(side, BoxLayout.Y_AXIS));
@@ -135,7 +152,9 @@ public final class SteinitzApp {
         clocks.setOpaque(false);
         clocks.add(whiteClock);
         clocks.add(blackClock);
-        clocks.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
+        clocks.setMaximumSize(new Dimension(Integer.MAX_VALUE, 80));
+        clocks.setMinimumSize(new Dimension(200, 80));
+        clocks.setPreferredSize(new Dimension(380, 80));
         side.add(clocks);
         side.add(Box.createVerticalStrut(8));
 
@@ -200,6 +219,26 @@ public final class SteinitzApp {
         frame.setJMenuBar(menus());
         frame.setContentPane(root);
         styleTree(root);
+    }
+
+    private JComponent navigationBar() {
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 4));
+        bar.setBackground(Theme.bg());
+        String[][] buttons = {{"|\u25C0", "nav.first"}, {"\u25C0", "nav.back"}, {"\u25B6", "nav.forward"},
+                {"\u25B6|", "nav.last"}, {"\u21C5", "view.flip"}};
+        Runnable[] actions = {() -> navigate(0), () -> navigate(game.cursor() - 1), () -> navigate(game.cursor() + 1),
+                () -> navigate(game.length()), this::flip};
+        for (int i = 0; i < buttons.length; i++) {
+            JButton b = new JButton(buttons[i][0]);
+            b.setToolTipText(Theme.t(buttons[i][1]));
+            b.setFont(Theme.font(Font.BOLD, 15));
+            b.setFocusable(false);
+            b.setMargin(new Insets(4, 14, 4, 14));
+            Runnable r = actions[i];
+            b.addActionListener(e -> { r.run(); activeBoard.requestFocusInWindow(); });
+            bar.add(b);
+        }
+        return bar;
     }
 
     private JComponent header() {
@@ -280,6 +319,7 @@ public final class SteinitzApp {
         g.add(item(Theme.t("game.redo"), KeyStroke.getKeyStroke(KeyEvent.VK_Y, ctrl), e -> redo()));
         g.add(item(Theme.t("game.last"), KeyStroke.getKeyStroke(KeyEvent.VK_END, 0), e -> navigate(game.length())));
         g.addSeparator();
+        g.add(item(Theme.t("game.changeTime"), KeyStroke.getKeyStroke(KeyEvent.VK_T, ctrl), e -> changeTime()));
         g.add(item(Theme.t("game.resign"), null, e -> resign()));
         g.add(item(Theme.t("game.quit"), KeyStroke.getKeyStroke(KeyEvent.VK_Q, ctrl), e -> System.exit(0)));
         mb.add(g);
@@ -299,6 +339,15 @@ public final class SteinitzApp {
         lang.add(item("Deutsch", null, e -> { Theme.setLanguage("de"); rebuild(); }));
         lang.add(item("English", null, e -> { Theme.setLanguage("en"); rebuild(); }));
         v.add(lang);
+        JMenu pieces = new JMenu(Theme.t("view.pieces"));
+        ButtonGroup pg = new ButtonGroup();
+        for (String[] ps : new String[][]{{"burnett", "Colin M. L. Burnett"}, {"glyph", Theme.t("view.piecesGlyph")}}) {
+            JRadioButtonMenuItem it = new JRadioButtonMenuItem(ps[1], Theme.pieceSet.equals(ps[0]));
+            it.addActionListener(e -> { Theme.pieceSet = ps[0]; Theme.save(); frame.repaint(); });
+            pg.add(it);
+            pieces.add(it);
+        }
+        v.add(pieces);
         mb.add(v);
 
         JMenu en = new JMenu(Theme.t("menu.engine"));
@@ -317,6 +366,7 @@ public final class SteinitzApp {
 
         JMenu tools = new JMenu(Theme.t("menu.tools"));
         tools.add(item(Theme.t("tools.analyzeGame"), null, e -> analyzeGame()));
+        tools.add(item(Theme.t("tools.rating"), null, e -> Dialogs.showRating(frame, rating, this::refresh)));
         tools.add(item(Theme.t("tools.match"), null, e -> new Dialogs.MatchDialog(frame).setVisible(true)));
         tools.add(item(Theme.t("tools.train"), null, e -> new Dialogs.TrainingDialog(frame, this::setNetworkFromFile).setVisible(true)));
         mb.add(tools);
@@ -435,6 +485,10 @@ public final class SteinitzApp {
         clock[0] = clock[1] = baseMs;
         gameOver = false;
         overReason = null;
+        lostOnTime = false;
+        ratingApplied = false;
+        rated = m == Mode.HUMAN_ENGINE && (fen == null || fen.isBlank());
+        unratedReason = rated ? "" : (m == Mode.HUMAN_ENGINE ? Theme.t("rating.reasonFen") : "");
         evals.clear();
         annotations.clear();
         engine.newGame();
@@ -498,7 +552,8 @@ public final class SteinitzApp {
 
     private void playMove(int move, Integer evalWhite) {
         boolean wasAtEnd = game.cursor() == game.length();
-        if (!wasAtEnd && gameOver) { gameOver = false; overReason = null; }
+        if (!wasAtEnd && mode == Mode.HUMAN_ENGINE && !analysisMode) setUnrated(Theme.t("rating.reasonTakeback"));
+        if (!wasAtEnd && gameOver) { gameOver = false; overReason = null; lostOnTime = false; }
         int side = game.board().side;
         if (tc == Tc.GAME && wasAtEnd && !analysisMode) clock[side] += incMs;
         game.play(move);
@@ -515,8 +570,42 @@ public final class SteinitzApp {
         if (st.isOver() && game.cursor() == game.length()) {
             gameOver = true;
             overReason = Theme.lang().equals("de") ? st.describeDe() : st.describeEn();
+            applyRating();
         }
     }
+
+    private void setUnrated(String reason) {
+        if (rated && !ratingApplied) {
+            rated = false;
+            unratedReason = reason;
+        }
+    }
+
+    /** Engine-Elo der Seite (volle Stärke = Skalenmaximum). */
+    private int engineElo(int side) { return side == Piece.WHITE ? eloWhite : eloBlack; }
+
+    private String engineEloText(int side) {
+        int e = engineElo(side);
+        return e >= Search.MAX_ELO ? Theme.t("rating.full") + " (" + Search.MAX_ELO + ")" : "Elo " + e;
+    }
+
+    /** Trägt das Ergebnis einer gewerteten Partie in die Elo-Wertung ein. */
+    private void applyRating() {
+        if (!rated || ratingApplied || mode != Mode.HUMAN_ENGINE || analysisMode) return;
+        String r = game.result();
+        double whiteScore = r.equals("1-0") ? 1 : r.equals("0-1") ? 0 : r.equals("1/2-1/2") ? 0.5 : -1;
+        if (whiteScore < 0) return;
+        double score = humanColor == Piece.WHITE ? whiteScore : 1 - whiteScore;
+        at.steinitz.tools.PlayerRating.Entry e = rating.record(engineElo(humanColor ^ 1), score,
+                humanColor == Piece.WHITE ? "w" : "s", overReason == null ? "" : overReason);
+        ratingApplied = true;
+        int diff = e.after() - e.before();
+        String msg = String.format(Theme.t("rating.changed"), e.before(), e.after(), (diff >= 0 ? "+" : "") + diff);
+        ratingMessage = msg;
+        engineStatus.setText(msg);
+    }
+
+    private String ratingMessage;
 
     private void maybeEngineMove() {
         if (!isEngineTurn()) return;
@@ -567,7 +656,10 @@ public final class SteinitzApp {
         if (!gameOver && game.cursor() == game.length() && !analysisMode) {
             // Engine übernimmt die aktuelle Seite
             int side = game.board().side;
-            if (mode == Mode.HUMAN_ENGINE) humanColor = side ^ 1;
+            if (mode == Mode.HUMAN_ENGINE && side == humanColor) {
+                setUnrated(Theme.t("rating.reasonSwap"));
+                humanColor = side ^ 1;
+            }
             maybeEngineMove();
         }
     }
@@ -580,6 +672,8 @@ public final class SteinitzApp {
 
     private void undo() {
         stopEngines();
+        if (mode == Mode.HUMAN_ENGINE && !gameOver && game.cursor() == game.length() && game.length() > 0)
+            setUnrated(Theme.t("rating.reasonTakeback"));
         int target = game.cursor() - 1;
         if (mode == Mode.HUMAN_ENGINE && !analysisMode) {
             Board b = game.boardAt(Math.max(0, target));
@@ -599,6 +693,8 @@ public final class SteinitzApp {
     }
 
     private void navigate(int ply) {
+        ply = Math.max(0, Math.min(game.length(), ply));
+        if (ply == game.cursor() && !analysisMode) return;
         stopEngines();
         game.goTo(ply);
         if (game.cursor() != game.length()) { /* Historie: Uhren pausieren */ }
@@ -614,6 +710,7 @@ public final class SteinitzApp {
         game.setResult(loser == Piece.WHITE ? "0-1" : "1-0");
         gameOver = true;
         overReason = (loser == Piece.WHITE ? Theme.t("label.white") : Theme.t("label.black")) + " " + Theme.t("msg.resigned");
+        applyRating();
         refresh();
     }
 
@@ -650,9 +747,50 @@ public final class SteinitzApp {
             gameOver = true;
             game.setResult(side == Piece.WHITE ? "0-1" : "1-0");
             overReason = side == Piece.WHITE ? Theme.t("msg.timeWhite") : Theme.t("msg.timeBlack");
+            lostOnTime = true;
+            applyRating();
             refresh();
+            updateClocks();
+            SwingUtilities.invokeLater(this::offerContinueAfterTimeLoss);
+            return;
         }
         updateClocks();
+    }
+
+    private void offerContinueAfterTimeLoss() {
+        if (System.getProperty("steinitz.screenshot") != null) return;
+        String[] opts = {Theme.t("time.continue"), Theme.t("time.end")};
+        int c = JOptionPane.showOptionDialog(frame, overReason + "\n" + (ratingMessage != null && ratingApplied ? ratingMessage + "\n" : "")
+                        + "\n" + Theme.t("time.question"), Theme.t("msg.gameOver"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+        if (c == 0) changeTime();
+    }
+
+    /** Bedenkzeit ändern; nach Zeitverlust wird die Partie mit der neuen Zeit fortgesetzt. */
+    private void changeTime() {
+        long[] r = Dialogs.timeDialog(frame, tc == Tc.GAME ? Math.max(clock[0], 60_000) : baseMs,
+                tc == Tc.GAME ? Math.max(clock[1], 60_000) : baseMs, incMs);
+        if (r == null) return;
+        stopEngines();
+        tc = Tc.GAME;
+        clock[0] = r[0];
+        clock[1] = r[1];
+        incMs = r[2];
+        game.tags.put("TimeControl", r[0] / 1000 + "+" + incMs / 1000);
+        if (gameOver && lostOnTime) {
+            gameOver = false;
+            lostOnTime = false;
+            overReason = null;
+            game.setResult("*");
+            rated = false;
+            unratedReason = Theme.t("rating.reasonResume");
+            status(Theme.t("time.resumed"));
+        } else if (mode == Mode.HUMAN_ENGINE && !gameOver && game.length() > 0) {
+            setUnrated(Theme.t("rating.reasonTime"));
+        }
+        lastTick = System.currentTimeMillis();
+        refresh();
+        maybeEngineMove();
     }
 
     private void updateClocks() {
@@ -660,12 +798,26 @@ public final class SteinitzApp {
         int side = game.board().side;
         whiteClock.set(game.tags.getOrDefault("White", Theme.t("label.white")), timed ? clock[0] : -1, side == Piece.WHITE && !gameOver, true);
         blackClock.set(game.tags.getOrDefault("Black", Theme.t("label.black")), timed ? clock[1] : -1, side == Piece.BLACK && !gameOver, false);
+        whiteClock.setSub(clockSub(Piece.WHITE));
+        blackClock.setSub(clockSub(Piece.BLACK));
+    }
+
+    /** Unterzeile der Uhr: Engine-Stärke bzw. Elo des Spielers. */
+    private String clockSub(int color) {
+        boolean engineSide = mode == Mode.ENGINE_ENGINE || (mode == Mode.HUMAN_ENGINE && color != humanColor);
+        if (engineSide) return "Engine \u00B7 " + engineEloText(color);
+        if (mode == Mode.HUMAN_ENGINE) {
+            String r = Theme.t("rating.you") + " " + rating.rating() + (rating.provisional() ? "?" : "");
+            return r + " \u00B7 " + (rated || ratingApplied ? Theme.t("rating.rated") : Theme.t("rating.unrated"));
+        }
+        return "";
     }
 
     // ------------------------------------------------------------------ Analyse
 
     private void setAnalysis(boolean on) {
         stopEngines();
+        if (on && mode == Mode.HUMAN_ENGINE && !gameOver) setUnrated(Theme.t("rating.reasonAnalysis"));
         analysisMode = on;
         if (on) startAnalysis();
         else {
@@ -804,12 +956,16 @@ public final class SteinitzApp {
             case HUMAN_HUMAN -> Theme.t("mode.humanHuman");
         };
         String res = gameOver ? "  ·  " + Theme.t("msg.gameOver") + ": " + overReason + " (" + game.result() + ")" : "";
+        if (gameOver && ratingApplied && ratingMessage != null) res += "  ·  " + ratingMessage;
+        if (mode == Mode.HUMAN_ENGINE && !rated && !ratingApplied && !unratedReason.isEmpty())
+            res += "  ·  " + Theme.t("rating.unrated") + ": " + unratedReason;
         status(String.format("%s  ·  %s: %s  ·  %s: %s  ·  %s: %s  ·  %s%s",
                 modeName, Theme.t("label.book"), book != null ? book.path().getFileName() : Theme.t("label.none"),
                 Theme.t("label.tb"), syzygy != null ? syzygy.maxPieces() + "-Steiner" : Theme.t("label.none"),
                 Theme.t("label.net"), netName != null ? netName : Theme.t("label.classical"),
                 (b.side == Piece.WHITE ? Theme.t("label.white") : Theme.t("label.black")) + " " + Theme.t("label.toMove"), res));
-        if (gameOver && !analysisMode) engineStatus.setText(overReason);
+        if (gameOver && !analysisMode)
+            engineStatus.setText(overReason + (ratingApplied && ratingMessage != null ? "  ·  " + ratingMessage : ""));
         else if (!engine.isRunning() && !analysisMode) engineStatus.setText(" ");
         if (evalsPending != null) { evals.put(game.length(), evalsPending); evalsPending = null; }
     }
@@ -1026,8 +1182,16 @@ public final class SteinitzApp {
         private String name = "";
         private long ms = -1;
         private boolean active, white;
+        private String sub = "";
 
-        ClockLabel() { setPreferredSize(new Dimension(180, 58)); }
+        ClockLabel() {
+            setPreferredSize(new Dimension(180, 78));
+            setMinimumSize(new Dimension(150, 78));
+        }
+
+        void setSub(String s) {
+            if (!s.equals(sub)) { sub = s; repaint(); }
+        }
 
         void set(String name, long ms, boolean active, boolean white) {
             this.name = name;
@@ -1062,6 +1226,11 @@ public final class SteinitzApp {
                 if (ms < 20_000) g.setColor(Theme.AUSTRIA_RED);
             }
             g.drawString(t, 52, 46);
+            if (!sub.isEmpty()) {
+                g.setFont(Theme.font(Font.BOLD, 11));
+                g.setColor(Theme.accent());
+                g.drawString(sub, 10, 66);
+            }
             g.dispose();
         }
     }

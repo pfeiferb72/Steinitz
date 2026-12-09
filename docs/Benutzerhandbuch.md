@@ -1,4 +1,4 @@
-# Benutzerhandbuch – STEINITZ 1.0.0
+# Benutzerhandbuch – STEINITZ 1.1.0
 
 ## 1. Installation
 
@@ -16,16 +16,37 @@ Empfehlung: mindestens 4 GB RAM; für große Hash-Tabellen `java -Xmx8g -jar ste
 - **Züge eingeben:** Figur ziehen (Drag & Drop), nacheinander Figur und Zielfeld anklicken, per Tastatur
   (Pfeiltasten + Leertaste/Enter) oder als Text im Feld unter der Zugliste (`Nf3`, `e2e4`, `O-O`).
   Bei Umwandlungen erscheint eine Auswahl.
-- **Navigation:** Zugliste anklicken, Pos1/Ende, Strg+Z/Strg+Y (gegen die Engine springt Zurück bis zum eigenen Zug).
+- **Navigation:** Leiste unter dem Brett (|◀ ◀ ▶ ▶|), Pfeiltasten ←/→ (Zug zurück/vor) und ↑/↓ (Anfang/Ende),
+  Zugliste anklicken, Pos1/Ende, Strg+Z/Strg+Y. Das funktioniert während und nach der Partie.
   Wird in einer früheren Stellung gezogen, ersetzt der neue Zug die Fortsetzung.
+- **Bedenkzeit ändern / weiterspielen** (Strg+T): neue Zeit für Weiß und Schwarz plus Inkrement. Nach einer
+  Zeitüberschreitung fragt Steinitz automatisch, ob mit neuer Zeit weitergespielt werden soll.
+- **Stärkeanzeige:** Unter jeder Uhr steht die Stärke der Engine („Engine · Elo 1800“ bzw. „volle Stärke“) und beim
+  Menschen die eigene Elo-Wertung samt Hinweis, ob die laufende Partie gewertet wird.
+- **Eigene Elo-Wertung** (Werkzeuge → *Meine Elo-Wertung…*): siehe Abschnitt 2a.
 - **Ansicht:** Brett drehen (Strg+F), 3D-Ansicht (Strg+3; mit der Maus drehen, Mausrad zoomt), dunkles/helles Design,
-  Schriftgröße, Sprache Deutsch/Englisch.
+  Schriftgröße, Sprache Deutsch/Englisch, **Figurensatz** (Colin M. L. Burnett – Standard – oder Unicode-Symbole).
 - **Analysemodus** (Strg+Umschalt+A): unendliche Analyse mit mehreren Varianten (MultiPV, Einstellungen), grüner Pfeil
   für den besten Zug, Bewertungsgraph, bei geladener Endspieldatenbank WDL und DTZ.
 - **Sofort ziehen** (Strg+M): Engine bricht die Rechnung ab und zieht; in der eigenen Zugphase übernimmt die Engine die Seite.
 - **Partie analysieren** (Werkzeuge): bewertet jeden Zug, markiert Ungenauigkeiten (?!), Fehler (?) und grobe Fehler (??)
   in der Zugliste und zeigt einen Bericht, der als Markdown gespeichert werden kann.
 - **PGN/FEN:** Partie → PGN laden/speichern, PGN kopieren, FEN kopieren/einfügen.
+
+## 2a. Eigene Elo-Wertung
+
+Steinitz führt eine Elo-Zahl für dich, sobald du gegen die Engine spielst.
+
+- **Gewertet** wird eine Partie *Mensch gegen Engine* aus der Grundstellung, wenn sie regulär endet (Matt, Patt, Remisregel,
+  Zeit, Aufgabe) und du **keinen Zug zurückgenommen**, nicht die Seite gewechselt, den Analysemodus nicht benutzt und die
+  Bedenkzeit nicht geändert hast. Die Uhr zeigt jeweils „gewertet“ oder „ungewertet“.
+- **Berechnung:** Startwert 1500. Erwartung E = 1/(1+10^((Engine-Elo − deine Elo)/400)), neue Wertung = alt + K·(Ergebnis − E).
+  In den ersten 20 Partien K = 40 (vorläufig, angezeigt mit „?“), danach K = 20.
+- **Gegnerstärke:** die eingestellte Engine-Elo; volle Stärke zählt als 2850.
+- **Verlauf:** Werkzeuge → *Meine Elo-Wertung…* zeigt Diagramm, Tabelle und Bilanz; dort lässt sich die Wertung auch zurücksetzen.
+  Gespeichert wird in `~/.steinitz/elo.csv`.
+- **Hinweis:** Die Elo-Skala der Engine ist nicht gegen menschliche Spieler kalibriert. Deine Zahl zeigt daher zuverlässig deinen
+  Fortschritt gegenüber Steinitz, ist aber nicht direkt mit einer FIDE- oder Online-Wertung vergleichbar.
 
 ## 3. Eröffnungsbuch
 
@@ -74,8 +95,16 @@ Kommandozeile:
 
 ```
 java -jar steinitz.jar --train --out training --generations 20 --games 256 --nodes 3000 \
-     --gate-games 200 --gate-elo 0 --concurrency 8 --dashboard 8787
+     --gate-games 200 --concurrency 8 --dashboard 8787
 ```
+
+Schutzmechanismen (seit Version 1.1):
+- Das Netz darf die klassische Bewertung nur um höchstens ±50 Centipawns korrigieren (`--max-correction`).
+- Training und Prüfung werden **nach Partien** getrennt; das Training stoppt, sobald der Prüffehler nicht mehr sinkt
+  (Early Stopping). Findet das Netz nichts Verallgemeinerbares, bleibt seine Korrektur nahe 0.
+- Exploration nur unter fast gleich guten Zügen (Abstand ≤ 25 cp) in den ersten 10 Halbzügen, keine Zufallszüge.
+- Gelernt wird nur aus ruhigen Stellungen (kein Schach, kein Schlag als bester Zug).
+- Übernahme nur bei positivem Gating-Ergebnis mit LOS ≥ 75 % (`--gate-los`).
 
 Ablauf je Generation: Selbstspiel mit dem aktuellen Netz → Training auf den letzten Generationen
 (Ziel: Mischung aus Partieausgang und Suchbewertung, `--lambda`) → Match Kandidat gegen Champion → Übernahme oder Verwerfen.
@@ -86,7 +115,8 @@ Das Dashboard (http://127.0.0.1:8787/) zeigt Verlust- und Elo-Verlauf live.
 - Stärke nachweisen: `--train --validate training/best.snn classical --games 1000` (Ausgabe mit 95-%-Intervall).
 - Netz verwenden: UCI `setoption name EvalFile value training/best.snn` oder GUI Engine → *Neuronales Netz laden…*.
 
-Hinweis: Spürbare Verbesserungen brauchen viele tausend Partien. Kurze Läufe dienen zum Prüfen der Pipeline.
+Hinweis: Spürbare Verbesserungen brauchen sehr viele Daten (Richtwert: über 100 000 Stellungen, also tausende Partien).
+Bei kurzen Läufen werden die Kandidaten meist verworfen – das ist erwartetes Verhalten und schadet der Engine nicht.
 
 ## 7. Turniere und Matches
 
@@ -116,4 +146,5 @@ Ausgabe: Kreuztabelle, relative Elo, je Paarung Score, Elo ± 95 %, LOS.
 | „Syzygy-Verzeichnis nicht gefunden“ | Pfad prüfen; Dateien müssen direkt im Verzeichnis liegen |
 | Engine meldet „spiele ohne Buch“ | Datei ist kein Polyglot-Buch oder beschädigt |
 | Hohe Hash-Werte → OutOfMemoryError | Java-Speicher erhöhen: `java -Xmx16g -jar …` |
-| Figuren als Buchstaben | Systemschrift ohne Schachsymbole; z. B. „DejaVu Sans“ oder „Segoe UI Symbol“ installieren |
+| Figuren als Buchstaben | Nur beim Figurensatz „Unicode-Symbole“: Systemschrift ohne Schachsymbole – auf „Colin M. L. Burnett“ umstellen |
+| Pfeiltasten bewegen ein blaues Kästchen statt zu blättern | Feld-Cursor ist aktiv (Leertaste/Enter) – Esc drücken oder ins Brett klicken |

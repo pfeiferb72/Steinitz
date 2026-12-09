@@ -12,7 +12,10 @@ import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 
-/** Zeichnet Figuren als vektorielle Glyphen-Umrisse (DPI-scharf) mit Füllung und Kontur. */
+/**
+ * Zeichnet Figuren vektoriell (DPI-scharf). Zwei Figurensätze: "burnett" (Colin M. L. Burnett, SVG) und
+ * "glyph" (Umrisse der Unicode-Schachsymbole aus der Systemschrift).
+ */
 final class PieceRenderer {
     private static final Font FONT = Theme.pieceFont();
     private static final String GLYPHS = "♟♞♝♜♛♚"; // gefüllte Symbole P N B R Q K
@@ -28,9 +31,30 @@ final class PieceRenderer {
         }
     }
 
+    private static final SvgShape[] BURNETT = new SvgShape[12];
+
+    static {
+        String order = "PNBRQKpnbrqk";
+        for (int i = 0; i < 12; i++) {
+            try {
+                BURNETT[i] = SvgShape.parse(BurnettPieces.SVG.get(String.valueOf(order.charAt(i))), 45);
+            } catch (RuntimeException e) {
+                BURNETT[i] = null; // Rückfall auf Glyphen
+            }
+        }
+    }
+
     private PieceRenderer() {}
 
     static void draw(Graphics2D g, int piece, double x, double y, double size) {
+        if ("burnett".equals(Theme.pieceSet) && BURNETT[piece] != null) {
+            BURNETT[piece].draw(g, x, y, size);
+            return;
+        }
+        drawGlyph(g, piece, x, y, size);
+    }
+
+    private static void drawGlyph(Graphics2D g, int piece, double x, double y, double size) {
         int type = Piece.type(piece);
         boolean white = Piece.color(piece) == Piece.WHITE;
         Color fill = white ? new Color(0xFA, 0xF7, 0xF0) : new Color(0x2A, 0x24, 0x20);

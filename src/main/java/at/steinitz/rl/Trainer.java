@@ -40,16 +40,23 @@ public final class Trainer {
         public int generations = 5;
         public int gamesPerGeneration = 64;
         public long nodesPerMove = 3000;
-        public int randomPlies = 4;
+        public int randomPlies = 0;
+        public int explorePlies = 10;
+        public int exploreMargin = 25;
         public int maxPlies = 300;
-        public int epochs = 4;
-        public float learningRate = 1e-3f;
+        public int epochs = 12;
+        public int patience = 2;
+        public float learningRate = 5e-4f;
+        public float weightDecay = 1e-3f;
         public float lambda = 0.5f;
+        /** Maximale Netzkorrektur in Centipawns (tanh-begrenzt). */
+        public float maxCorrection = 50f;
         public int batchSize = 256;
-        public int hidden = 64;
+        public int hidden = 32;
         public int gateGames = 64;
         public long gateNodes = 3000;
         public double gateElo = 0.0;
+        public double gateLos = 0.75;
         public int concurrency = Math.max(1, Runtime.getRuntime().availableProcessors());
         public long seed = 2026;
         public int replayGenerations = 3;
@@ -106,14 +113,17 @@ public final class Trainer {
 
     private Path runInternal() throws Exception {
         Network champion = cfg.initNet != null ? Network.load(cfg.initNet.toFile()) : Network.random(cfg.hidden, cfg.seed);
+        if (cfg.initNet == null) champion.outScale = cfg.maxCorrection;
         Path best = cfg.outDir.resolve("best.snn");
         champion.save(best.toFile());
         log("Start: Netz " + champion.hidden + " Neuronen, Seed " + cfg.seed + ", " + cfg.concurrency + " Threads");
 
-        List<List<Sample>> replay = new ArrayList<>();
+        // Wiederholspeicher: je Generation eine Liste von Partien (je Partie eine Liste von Stellungen)
+        List<List<List<Sample>>> replay = new ArrayList<>();
         if (cfg.pgnCorpus != null) {
-            List<Sample> corpus = samplesFromPgn(cfg.pgnCorpus);
-            log("Referenzkorpus: " + corpus.size() + " Stellungen aus " + cfg.pgnCorpus);
+            List<List<Sample>> corpus = samplesFromPgnByGame(cfg.pgnCorpus);
+            log("Referenzkorpus: " + corpus.stream().mapToInt(List::size).sum() + " Stellungen aus " + corpus.size()
+                    + " Partien (" + cfg.pgnCorpus + ")");
             replay.add(corpus);
         }
         double cumulative = 0;
@@ -127,9 +137,12 @@ public final class Trainer {
                 List<Future<SelfPlay.Result>> fs = new ArrayList<>();
                 for (int i = 0; i < cfg.gamesPerGeneration; i++) {
                     final long seed = cfg.seed * 1_000_003L + g0 * 10_007L + i;
-                    fs.add(pool.submit(() -> SelfPlay.play(playNet, cfg.nodesPerMove, seed, cfg.randomPlies, cfg.tablebase, cfg.maxPlies)));
+                    SelfPlay.Options opt = new SelfPlay.Options(cfg.nodesPerMove, cfg.explorePlies, cfg.exploreMargin,
+                            cfg.randomPlies, cfg.maxPlies, 8, cfg.tablebase);
+                    fs.add(pool.submit(() -> SelfPlay.play(playNet, seed, opt)));
                 }
                 List<Sample> genSamples = new ArrayList<>();
+                List<List<Sample>> genGames = new ArrayList<>();
                 int w = 0, d = 0, l = 0;
                 Path pgn = cfg.outDir.resolve(String.format("selfplay-gen%03d.pgn", gen));
                 Files.deleteIfExists(pgn);
@@ -137,36 +150,55 @@ public final class Trainer {
                     if (cancelled.get()) break;
                     SelfPlay.Result r = f.get();
                     genSamples.addAll(r.samples());
+                    genGames.add(r.samples());
                     if (r.whiteScore() == 1) w++; else if (r.whiteScore() == 0) l++; else d++;
                     Pgn.append(pgn, r.game());
                 }
                 if (cancelled.get()) break;
                 log(String.format(Locale.ROOT, "Gen %d: Selbstspiel %d Partien (+%d =%d -%d aus Weiß-Sicht), %d Stellungen",
                         gen, cfg.gamesPerGeneration, w, d, l, genSamples.size()));
-                replay.add(genSamples);
+                replay.add(genGames);
                 while (replay.size() > cfg.replayGenerations + (cfg.pgnCorpus != null ? 1 : 0)) replay.remove(cfg.pgnCorpus != null ? 1 : 0);
 
-                // 2) Training (Train/Validierung 90/10, deterministisch gemischt)
-                List<Sample> all = new ArrayList<>();
-                for (List<Sample> r : replay) all.addAll(r);
+                // 2) Training: Aufteilung 90/10 nach PARTIEN (Stellungen einer Partie sind stark korreliert;
+                //    sonst würde der Prüffehler zu optimistisch und Early Stopping wirkungslos)
+                List<List<Sample>> games = new ArrayList<>();
+                for (List<List<Sample>> r : replay) games.addAll(r);
                 SplittableRandom rnd = new SplittableRandom(cfg.seed + gen);
-                Collections.shuffle(all, new java.util.Random(cfg.seed + gen));
-                int split = Math.max(1, all.size() / 10);
-                List<Sample> valid = all.subList(0, split), train = all.subList(split, all.size());
+                Collections.shuffle(games, new java.util.Random(cfg.seed + gen));
+                int validGames = Math.max(1, games.size() / 10);
+                List<Sample> valid = new ArrayList<>(), train = new ArrayList<>();
+                for (int gi = 0; gi < games.size(); gi++) (gi < validGames ? valid : train).addAll(games.get(gi));
+                Collections.shuffle(train, new java.util.Random(cfg.seed * 31 + gen));
                 Network cand = champion.copy();
-                NetTrainer nt = new NetTrainer(cand, cfg.learningRate);
+                NetTrainer nt = new NetTrainer(cand, cfg.learningRate, cfg.weightDecay);
                 double before = nt.loss(valid, cfg.lambda);
-                double trainLoss = 0;
-                for (int e = 0; e < cfg.epochs; e++) trainLoss = nt.epoch(train, cfg.lambda, cfg.batchSize, rnd);
-                double validLoss = nt.loss(valid, cfg.lambda);
-                log(String.format(Locale.ROOT, "Gen %d: Training %d Beispiele, Train-Loss %.5f, Valid-Loss %.5f (vorher %.5f)",
-                        gen, train.size(), trainLoss, validLoss, before));
+                double trainLoss = 0, validLoss = before;
+                Network bestCand = cand.copy();
+                int bad = 0, epochsRun = 0;
+                // Early Stopping: Training endet, sobald der Prüffehler nicht mehr sinkt; bester Stand wird behalten
+                for (int e = 0; e < cfg.epochs; e++) {
+                    trainLoss = nt.epoch(train, cfg.lambda, cfg.batchSize, rnd);
+                    epochsRun++;
+                    double v = nt.loss(valid, cfg.lambda);
+                    if (v < validLoss - 1e-6) {
+                        validLoss = v;
+                        bestCand = cand.copy();
+                        bad = 0;
+                    } else if (++bad >= cfg.patience) {
+                        break;
+                    }
+                }
+                cand = bestCand;
+                log(String.format(Locale.ROOT, "Gen %d: Training %d Beispiele, %d Epochen, Train-Loss %.5f, Valid-Loss %.5f (vorher %.5f)",
+                        gen, train.size(), epochsRun, trainLoss, validLoss, before));
                 Path candPath = cfg.outDir.resolve(String.format("gen%03d.snn", gen));
                 cand.save(candPath.toFile());
 
                 // 3) A/B-Gating
                 EloStats st = gate(cand, champion, cfg.gateGames, cfg.gateNodes, cfg.concurrency);
-                boolean accept = st.elo() > cfg.gateElo;
+                // Übernahme nur bei positivem Ergebnis mit ausreichender Überlegenheitswahrscheinlichkeit (LOS)
+                boolean accept = st.elo() > cfg.gateElo && st.los() >= cfg.gateLos;
                 if (accept) {
                     champion = cand;
                     champion.save(best.toFile());
@@ -215,16 +247,26 @@ public final class Trainer {
 
     /** Trainingsbeispiele aus einem PGN-Korpus (Ziel = Partieausgang; Suchbewertung = klassische Bewertung). */
     public static List<Sample> samplesFromPgn(Path pgn) throws IOException {
-        Evaluator ev = new Evaluator();
         List<Sample> res = new ArrayList<>();
+        for (List<Sample> g : samplesFromPgnByGame(pgn)) res.addAll(g);
+        return res;
+    }
+
+    /** Wie {@link #samplesFromPgn}, aber je Partie gruppiert (für die Aufteilung Training/Prüfung). */
+    public static List<List<Sample>> samplesFromPgnByGame(Path pgn) throws IOException {
+        Evaluator ev = new Evaluator();
+        List<List<Sample>> res = new ArrayList<>();
         for (Game g : Pgn.load(pgn)) {
             float outcome = switch (g.result()) { case "1-0" -> 1f; case "0-1" -> 0f; case "1/2-1/2" -> 0.5f; default -> -1f; };
             if (outcome < 0) continue;
+            List<Sample> game = new ArrayList<>();
             Board b = new Board(g.startFen());
             for (int i = 0; i < g.length(); i++) {
-                if (i >= 8 && !b.inCheck()) res.add(Sample.of(b, ev, ev.classicalWhite(b), outcome));
-                b.makeMove(g.moves().get(i));
+                int m = g.moves().get(i);
+                if (i >= 8 && !b.inCheck() && !b.isCapture(m)) game.add(Sample.of(b, ev, ev.classicalWhite(b), outcome));
+                b.makeMove(m);
             }
+            res.add(game);
         }
         return res;
     }
@@ -244,6 +286,10 @@ public final class Trainer {
                 case "--epochs" -> c.epochs = Integer.parseInt(args[++i]);
                 case "--lr" -> c.learningRate = Float.parseFloat(args[++i]);
                 case "--lambda" -> c.lambda = Float.parseFloat(args[++i]);
+                case "--gate-los" -> c.gateLos = Double.parseDouble(args[++i]);
+                case "--explore-plies" -> c.explorePlies = Integer.parseInt(args[++i]);
+                case "--weight-decay" -> c.weightDecay = Float.parseFloat(args[++i]);
+                case "--max-correction" -> c.maxCorrection = Float.parseFloat(args[++i]);
                 case "--hidden" -> c.hidden = Integer.parseInt(args[++i]);
                 case "--gate-games" -> c.gateGames = Integer.parseInt(args[++i]);
                 case "--gate-nodes" -> c.gateNodes = Long.parseLong(args[++i]);
@@ -282,8 +328,11 @@ public final class Trainer {
                   --generations N      Anzahl Generationen (5)
                   --games N            Selbstspielpartien je Generation (64)
                   --nodes N            Knoten je Zug im Selbstspiel (3000)
-                  --epochs N --lr F --lambda F (0..1, Anteil Partieausgang vs. Suchbewertung) --hidden N
-                  --gate-games N --gate-nodes N --gate-elo E   A/B-Gating (Übernahme wenn Elo-Δ > E)
+                  --epochs N (max., mit Early Stopping) --lr F --lambda F (0..1, Anteil Partieausgang, Rest Suchbewertung; 0.5) --hidden N (32)
+                  --gate-games N --gate-nodes N --gate-elo E --gate-los P   A/B-Gating (Übernahme wenn Elo-Δ > E und LOS ≥ P)
+                  --explore-plies N    Halbzüge mit Exploration unter fast gleich guten Zügen (10)
+                  --weight-decay F     Gewichtsdämpfung (AdamW, 1e-3)
+                  --max-correction CP  maximale Netzkorrektur in Centipawns (50)
                   --concurrency N --seed S --init netz.snn --pgn korpus.pgn --syzygy pfad
                   --dashboard PORT     Weboberfläche mit Trainingsmetriken (nur 127.0.0.1)
                   --validate A.snn B.snn [--games 1000]   Stärkevergleich mit 95-%-Konfidenz (B = 'classical' für ohne Netz)

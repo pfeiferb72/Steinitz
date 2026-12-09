@@ -25,7 +25,8 @@ Bis zur Entscheidung enthält das Repository bewusst **keine LICENSE-Datei**.
 | Polyglot-Zufallszahlen (`core/PolyglotRandom.java`) | Polyglot-Buchformat (Fabien Letouzey), Werte aus python-chess extrahiert | Reine Konstanten eines Dateiformats; nötig für Buchkompatibilität |
 | Figuren-Feld-Tabellen (`eval/Evaluator.java`) | „Simplified Evaluation Function“ (Tomasz Michniewski, Chess Programming Wiki), Materialwerte nach PeSTO | Allgemein verwendete Zahlenwerte |
 | Testtabellen `src/test/resources/syzygy` (KQvK, KRvK, KPvK, KBvK, KNvK) | Syzygy-Tabellen aus den Testdaten von python-chess | Nur Testdaten, nicht Teil der Auslieferung |
-| Schachfiguren in der GUI | Unicode-Glyphen der installierten Systemschrift | keine eingebetteten Grafiken |
+| Figurensatz „Colin M. L. Burnett“ (`gui/BurnettPieces.java`) | Colin M. L. Burnett, Wikimedia Commons (SVG, über python-chess) | Lizenz laut Wikimedia Commons: GFDL, BSD und GPL (wahlweise); hier unter BSD mit Namensnennung verwendet |
+| Alternativer Figurensatz | Unicode-Glyphen der installierten Systemschrift | keine eingebetteten Grafiken |
 
 ## Endspieldatenbanken und Eröffnungsbücher
 

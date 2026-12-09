@@ -1,4 +1,4 @@
-# User manual – STEINITZ 1.0.0
+# User manual – STEINITZ 1.1.0
 
 ## Install and run
 
@@ -10,8 +10,15 @@ Start the GUI with `java -jar steinitz.jar`; switch the language under *Ansicht 
 - **New game** (Ctrl+N): mode (human–engine, engine–engine, human–human), colour, time control (game time + increment,
   time per move, fixed depth, node limit), strength per side (Elo 800 – full strength), optional start FEN.
 - **Moves:** drag & drop, click piece then target, keyboard (arrows + Space/Enter) or type SAN/UCI below the move list.
-- **Navigation:** click the move list, Home/End, Ctrl+Z / Ctrl+Y. Playing from an earlier position replaces the continuation.
-- **View:** flip (Ctrl+F), 3D (Ctrl+3; drag to rotate, wheel to zoom), dark/light theme, font size, language.
+- **Navigation:** bar below the board (|◀ ◀ ▶ ▶|), arrow keys ←/→ (move back/forward), ↑/↓ (start/end), move list, Home/End,
+  Ctrl+Z / Ctrl+Y – during and after the game. Playing from an earlier position replaces the continuation.
+- **Change time / continue** (Ctrl+T): new time for both sides; after a time loss Steinitz offers to continue with new time.
+- **Strength display:** each clock shows the engine strength or your own Elo and whether the game is rated.
+- **Your Elo rating** (Tools → *My Elo rating…*): start 1500, K = 40 for the first 20 games, then 20; rated are
+  human-vs-engine games from the initial position without takebacks, analysis or time changes. Stored in `~/.steinitz/elo.csv`.
+  The engine Elo scale is not calibrated against humans.
+- **View:** flip (Ctrl+F), 3D (Ctrl+3; drag to rotate, wheel to zoom), dark/light theme, font size, language,
+  piece set (Colin M. L. Burnett – default – or Unicode symbols).
 - **Analysis mode** (Ctrl+Shift+A): infinite multi-line analysis, best-move arrow, evaluation graph, WDL/DTZ with tablebases.
 - **Analyse game** (Tools): marks inaccuracies (?!), mistakes (?) and blunders (??), shows a report.
 - **PGN/FEN:** load/save PGN, copy PGN/FEN, paste FEN.

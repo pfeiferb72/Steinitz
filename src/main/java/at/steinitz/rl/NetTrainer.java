@@ -6,22 +6,27 @@ import java.util.List;
 import java.util.SplittableRandom;
 
 /**
- * Gradientenabstieg (Adam, Mini-Batches) für das {@link Network}. Das Netz lernt eine Korrektur der
- * klassischen Bewertung: p = sigmoid((klassisch + netz·outScale) / K), Verlust = MSE(p, Ziel).
+ * Gradientenabstieg (AdamW: Adam mit entkoppelter Gewichtsdämpfung, Mini-Batches) für das {@link Network}.
+ * Das Netz lernt eine begrenzte Korrektur der klassischen Bewertung:
+ * p = sigmoid((klassisch + outScale·tanh(roh)) / K), Verlust = MSE(p, Ziel).
  */
 public final class NetTrainer {
     public static final double K = 400.0;
 
     private final Network net;
     private final float lr;
+    private final float weightDecay;
     private final float[] mW1, vW1, mB1, vB1, mW2, vW2;
     private float mB2, vB2;
     private int step;
     private static final float BETA1 = 0.9f, BETA2 = 0.999f, EPS = 1e-8f;
 
-    public NetTrainer(Network net, float lr) {
+    public NetTrainer(Network net, float lr) { this(net, lr, 1e-4f); }
+
+    public NetTrainer(Network net, float lr, float weightDecay) {
         this.net = net;
         this.lr = lr;
+        this.weightDecay = weightDecay;
         mW1 = new float[net.w1.length];
         vW1 = new float[net.w1.length];
         mB1 = new float[net.hidden];
@@ -46,7 +51,7 @@ public final class NetTrainer {
 
     public double predict(Sample s) {
         float raw = net.forwardRaw(s.features(), s.features().length, null, null);
-        return sigmoid((s.classical() + raw * net.outScale) / K);
+        return sigmoid((s.classical() + net.correction(raw)) / K);
     }
 
     /** Trainiert eine Epoche, liefert den mittleren Trainingsverlust. */
@@ -64,7 +69,7 @@ public final class NetTrainer {
         float[] gW2 = new float[h];
         float[] pre = new float[h];
         float[] act = new float[h];
-        boolean[] touched = new boolean[Network.INPUTS];
+        boolean[] touched = new boolean[net.inputs];
         double total = 0;
         for (int start = 0; start < n; start += batchSize) {
             int end = Math.min(n, start + batchSize);
@@ -76,27 +81,27 @@ public final class NetTrainer {
                 Sample s = data.get(idx[k]);
                 int[] f = s.features();
                 float raw = net.forwardRaw(f, f.length, pre, act);
-                double p = sigmoid((s.classical() + raw * net.outScale) / K);
+                double p = sigmoid((s.classical() + net.correction(raw)) / K);
                 double t = s.target(lambda);
                 double d = p - t;
                 total += d * d;
                 // dL/draw
-                float g = (float) (2 * d * p * (1 - p) * net.outScale / K);
+                float g = (float) (2 * d * p * (1 - p) * net.correctionGrad(raw) / K);
                 gB2 += g;
                 for (int j = 0; j < h; j++) {
                     gW2[j] += g * act[j];
                     if (pre[j] > 0 && pre[j] < 1) {
                         float gh = g * net.w2[j];
                         gB1[j] += gh;
-                        for (int fi : f) gW1[fi * h + j] += gh;
+                        for (int fi : f) if (fi < net.inputs) gW1[fi * h + j] += gh;
                     }
                 }
-                for (int fi : f) touched[fi] = true;
+                for (int fi : f) if (fi < net.inputs) touched[fi] = true;
             }
             float inv = 1f / (end - start);
             step++;
             float bc1 = 1 - (float) Math.pow(BETA1, step), bc2 = 1 - (float) Math.pow(BETA2, step);
-            for (int fi = 0; fi < Network.INPUTS; fi++) {
+            for (int fi = 0; fi < net.inputs; fi++) {
                 if (!touched[fi]) continue;
                 int base = fi * h;
                 for (int j = 0; j < h; j++) {
@@ -105,7 +110,7 @@ public final class NetTrainer {
                     gW1[i] = 0;
                     mW1[i] = BETA1 * mW1[i] + (1 - BETA1) * gr;
                     vW1[i] = BETA2 * vW1[i] + (1 - BETA2) * gr * gr;
-                    net.w1[i] -= lr * (mW1[i] / bc1) / ((float) Math.sqrt(vW1[i] / bc2) + EPS);
+                    net.w1[i] -= lr * ((mW1[i] / bc1) / ((float) Math.sqrt(vW1[i] / bc2) + EPS) + weightDecay * net.w1[i]);
                 }
             }
             for (int j = 0; j < h; j++) {
@@ -116,7 +121,7 @@ public final class NetTrainer {
                 gr = gW2[j] * inv;
                 mW2[j] = BETA1 * mW2[j] + (1 - BETA1) * gr;
                 vW2[j] = BETA2 * vW2[j] + (1 - BETA2) * gr * gr;
-                net.w2[j] -= lr * (mW2[j] / bc1) / ((float) Math.sqrt(vW2[j] / bc2) + EPS);
+                net.w2[j] -= lr * ((mW2[j] / bc1) / ((float) Math.sqrt(vW2[j] / bc2) + EPS) + weightDecay * net.w2[j]);
             }
             float gr = gB2 * inv;
             mB2 = BETA1 * mB2 + (1 - BETA1) * gr;

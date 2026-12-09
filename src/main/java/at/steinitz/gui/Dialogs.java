@@ -118,6 +118,89 @@ final class Dialogs {
         return new SettingsResult((Integer) t.getValue(), (Integer) h.getValue(), (Integer) mp.getValue(), (Integer) pd.getValue(), (Integer) nw.getValue());
     }
 
+    /** Bedenkzeit setzen: Minuten Weiß, Minuten Schwarz, Inkrement. Rückgabe {wMs, bMs, incMs} oder null. */
+    static long[] timeDialog(Component parent, long whiteMs, long blackMs, long incMs) {
+        JPanel p = form();
+        JSpinner w = new JSpinner(new SpinnerNumberModel(Math.round(whiteMs / 6000.0) / 10.0, 0.25, 600.0, 0.5));
+        JSpinner b = new JSpinner(new SpinnerNumberModel(Math.round(blackMs / 6000.0) / 10.0, 0.25, 600.0, 0.5));
+        JSpinner inc = new JSpinner(new SpinnerNumberModel(incMs / 1000.0, 0.0, 120.0, 1.0));
+        row(p, 0, Theme.t("label.white") + " (" + Theme.t("newgame.minutes") + ")", w);
+        row(p, 1, Theme.t("label.black") + " (" + Theme.t("newgame.minutes") + ")", b);
+        row(p, 2, Theme.t("newgame.increment"), inc);
+        int r = JOptionPane.showConfirmDialog(parent, p, Theme.t("game.changeTime"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return null;
+        return new long[]{Math.round(((Number) w.getValue()).doubleValue() * 60000), Math.round(((Number) b.getValue()).doubleValue() * 60000),
+                Math.round(((Number) inc.getValue()).doubleValue() * 1000)};
+    }
+
+    /** Elo-Wertung des Spielers: Kennzahlen, Verlauf als Diagramm und Tabelle, Zurücksetzen. */
+    static void showRating(Component parent, at.steinitz.tools.PlayerRating rating, Runnable onChange) {
+        java.util.List<at.steinitz.tools.PlayerRating.Entry> h = rating.history();
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.setBorder(new EmptyBorder(6, 6, 6, 6));
+        JLabel head = new JLabel("<html><span style='font-size:20pt'><b>" + rating.rating() + "</b></span>"
+                + (rating.provisional() ? " &nbsp;" + Theme.t("rating.provisional") : "") + "<br>"
+                + rating.games() + " " + Theme.t("rating.games") + " &nbsp;(+" + rating.wins() + " =" + rating.draws() + " −" + rating.losses() + ")"
+                + "<br><i>" + Theme.t("rating.note") + "</i></html>");
+        p.add(head, BorderLayout.NORTH);
+        JComponent chart = new JComponent() {
+            @Override protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int wd = getWidth(), ht = getHeight();
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, wd, ht);
+                java.util.List<Integer> pts = new java.util.ArrayList<>();
+                pts.add(h.isEmpty() ? at.steinitz.tools.PlayerRating.START : h.get(0).before());
+                for (at.steinitz.tools.PlayerRating.Entry e : h) pts.add(e.after());
+                int mn = pts.stream().min(Integer::compare).orElse(1500) - 20, mx = pts.stream().max(Integer::compare).orElse(1500) + 20;
+                g.setColor(new Color(0xDD, 0xDD, 0xDD));
+                g.drawLine(40, ht - 20, wd - 10, ht - 20);
+                g.setColor(Color.GRAY);
+                g.drawString(String.valueOf(mx), 4, 14);
+                g.drawString(String.valueOf(mn), 4, ht - 22);
+                if (pts.size() > 1) {
+                    java.awt.geom.Path2D path = new java.awt.geom.Path2D.Double();
+                    for (int i = 0; i < pts.size(); i++) {
+                        double x = 40 + (wd - 55) * i / (double) (pts.size() - 1);
+                        double y = 10 + (ht - 35) * (mx - pts.get(i)) / (double) Math.max(1, mx - mn);
+                        if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                    }
+                    g.setColor(Theme.AUSTRIA_RED);
+                    g.setStroke(new BasicStroke(2f));
+                    g.draw(path);
+                }
+                g.dispose();
+            }
+        };
+        chart.setPreferredSize(new Dimension(520, 160));
+        String[] cols = {Theme.t("rating.colDate"), Theme.t("rating.colOpp"), Theme.t("rating.colResult"), Theme.t("rating.colColor"), "Elo", "±"};
+        Object[][] rows = new Object[h.size()][];
+        for (int i = 0; i < h.size(); i++) {
+            at.steinitz.tools.PlayerRating.Entry e = h.get(h.size() - 1 - i);
+            String res = e.score() == 1 ? "1" : e.score() == 0 ? "0" : "½";
+            int d = e.after() - e.before();
+            rows[i] = new Object[]{e.date(), e.opponentElo(), res, e.color().equals("w") ? Theme.t("label.white") : Theme.t("label.black"),
+                    e.after(), (d >= 0 ? "+" : "") + d};
+        }
+        JTable table = new JTable(rows, cols);
+        table.setEnabled(false);
+        JScrollPane sp = new JScrollPane(table);
+        sp.setPreferredSize(new Dimension(520, 180));
+        JPanel mid = new JPanel(new BorderLayout(0, 6));
+        mid.add(chart, BorderLayout.NORTH);
+        mid.add(sp, BorderLayout.CENTER);
+        p.add(mid, BorderLayout.CENTER);
+        Object[] options = {"OK", Theme.t("rating.reset")};
+        int c = JOptionPane.showOptionDialog(parent, p, Theme.t("tools.rating"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]);
+        if (c == 1 && JOptionPane.showConfirmDialog(parent, Theme.t("rating.resetConfirm"), Theme.t("rating.reset"),
+                JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            rating.reset();
+            if (onChange != null) onChange.run();
+        }
+    }
+
     static void showReport(Component parent, String markdown) {
         JTextArea ta = new JTextArea(markdown, 24, 90);
         ta.setFont(Theme.mono(12));

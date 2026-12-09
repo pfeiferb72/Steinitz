@@ -16,6 +16,8 @@ final class Theme {
 
     static boolean dark = PREFS.getBoolean("dark", true);
     static float fontScale = PREFS.getFloat("fontScale", 1.0f);
+    /** Figurensatz: "burnett" (Colin M. L. Burnett, Standard) oder "glyph" (Unicode-Schachsymbole der Systemschrift). */
+    static String pieceSet = PREFS.get("pieceSet", "burnett");
     private static ResourceBundle bundle = loadBundle(PREFS.get("lang", defaultLang()));
 
     // Österreich-Akzent (Rot-Weiß-Rot)
@@ -86,5 +88,6 @@ final class Theme {
     static void save() {
         PREFS.putBoolean("dark", dark);
         PREFS.putFloat("fontScale", fontScale);
+        PREFS.put("pieceSet", pieceSet);
     }
 }

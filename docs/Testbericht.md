@@ -1,4 +1,4 @@
-# Testbericht – STEINITZ 1.0.0
+# Testbericht – STEINITZ 1.1.0
 
 Datum: 09.12.2026 · Umgebung: Linux-VM, **2 CPU-Kerne**, 7 GB RAM, OpenJDK 21.0.13.
 Die Tests liefen zweifach: lokal mit einem API-kompatiblen Runner (Maven Central war in der Entwicklungsumgebung gesperrt)
@@ -140,19 +140,37 @@ Elo-2000 gegen Elo-1400 8/8. Die Stärkeregelung wirkt in der richtigen Richtung
 
 ## 8. Reinforcement Learning
 
-Lauf: 3 Generationen × 24 Selbstspielpartien, 1 500 Knoten/Zug, Gating 24 Partien, 2 Threads, Seed 7 (26 s):
+### Version 1.0 (Befund aus einem Lauf des Auftraggebers)
+9 Generationen × 200 Partien: alle Kandidaten deutlich schwächer (−120 bis −708 Elo), korrekt verworfen.
+Ursachen: unbegrenzte Netzkorrektur (mehrere Bauerneinheiten), Netz ohne Information „Seite am Zug“, Prüfdaten aus
+denselben Partien wie die Trainingsdaten (Prüffehler zu optimistisch, Early Stopping wirkungslos), Zufallszüge am
+Partieanfang (einseitige, kurze Partien, nur ~15 Stellungen je Partie).
 
-| Gen | Partien | Stellungen | Train-Loss | Valid-Loss | Elo-Δ (±95 %) | Übernommen | Elo kumuliert |
-|---|---|---|---|---|---|---|---|
-| 1 | 24 | 1860 | 0.03957 | 0.03553 | -0.0 ± 125.6 | nein | +0.0 |
-| 2 | 24 | 2044 | 0.03007 | 0.02387 | -279.6 ± 194.6 | nein | +0.0 |
-| 3 | 24 | 2138 | 0.02443 | 0.02240 | -231.9 ± 217.7 | nein | +0.0 |
+### Version 1.1 (Korrektur)
+Netzkorrektur per tanh auf ±50 cp begrenzt, Merkmal „Weiß am Zug“, Aufteilung Training/Prüfung nach Partien,
+Early Stopping, AdamW (Gewichtsdämpfung 1e-3), λ = 0,5, Exploration nur unter fast gleich guten Zügen, nur ruhige
+Stellungen, Gating mit LOS ≥ 75 %.
 
-Bewertung: Die Pipeline läuft vollständig und reproduzierbar (Seed → identische Partien, Test `selfPlayIsReproducible`);
-der Validierungsverlust sinkt; das Gating verwirft die mit sehr wenig Daten trainierten, schwächeren Kandidaten korrekt.
-**Offen:** Nachweis eines Stärkegewinns nach Pflichtenheft 6.5 (≥ 1 000 Partien, 95 % Konfidenz). Dafür sind
-deutlich längere Läufe nötig (Richtwert: ≥ 20 Generationen × 512 Partien), danach
-`--train --validate training/best.snn classical --games 1000`.
+Konfigurationsvergleich (256 Partien Selbstspiel, Gating 200 Partien gegen klassische Bewertung), vor der Aufteilung nach
+Partien: je stärker die Korrektur und je höher der Anteil Suchbewertung im Ziel, desto schwächer (bis −117 Elo).
+Nach der Aufteilung nach Partien stoppt das Training früh und die Korrektur bleibt < 1 cp – das Netz lernt nur, was
+sich auf neue Partien übertragen lässt.
+
+End-to-End-Lauf (4 Generationen × 64 Partien, 2 000 Knoten/Zug, Gating 100 Partien, 71 s):
+
+| Gen | Stellungen | Valid-Loss vorher → nachher | Gating | Entscheidung |
+|---|---|---|---|---|
+| 1 | 1 765 | 0,0385 → 0,0383 | −3,5 ± 59,6 | verworfen |
+| 2 | 1 691 | 0,0484 → 0,0484 | ±0,0 ± 61,5 | verworfen |
+| 3 | 1 885 | 0,0479 → 0,0476 | +77,7 ± 61,1 (LOS 99 %) | übernommen |
+| 4 | 2 071 | 0,0509 → 0,0505 | −31,4 ± 58,9 | verworfen |
+
+Nachprüfung des übernommenen Netzes gegen die klassische Bewertung mit 400 Partien: **−4,3 ± 28,8 Elo** – neutral.
+Die +77,7 aus dem Gating waren Zufall (100 Partien sind zu wenig).
+
+Bewertung: Das Training **schadet nicht mehr**. Ein messbarer Stärkegewinn (Pflichtenheft 6.5) ist mit diesen
+Datenmengen nicht zu erwarten; Empfehlung: ≥ 200 Gating-Partien, ≥ 20 Generationen × 512 Partien, danach
+`--validate … --games 1000`.
 
 ## 9. GUI
 

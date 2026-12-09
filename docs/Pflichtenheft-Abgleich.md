@@ -1,7 +1,7 @@
-# Pflichtenheft-Abgleich – STEINITZ 1.0.0
+# Pflichtenheft-Abgleich – STEINITZ 1.1.0
 
 Bezug: Pflichtenheft „Deep Java Chess“ v1.0 vom 09.12.2026 (Produktname nach Auftraggeber-Entscheidung: **Steinitz**).
-Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber Nachweis offen oder mit Abweichung · ❌ nicht umgesetzt.
+Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber Nachweis offen oder mit Abweichung · ❌ nicht umgesetzt.
 
 ## Musskriterien
 
@@ -16,7 +16,7 @@ Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber 
 | M-07 UCI | ⚠️ | `uci.UciSession` (stdin/stdout), `UciTcpServer`; alle Pflichtbefehle und -optionen; automatisierte Protokolltests | Konformitätslauf mit **Cute Chess** noch nicht durchgeführt (Werkzeug hier nicht verfügbar). |
 | M-08 Zeiteinteilung | ✅ | Partie-Festzeit, Zeit pro Zug, Fischer-Inkrement, Tiefe, Knoten (UCI + GUI), Test `movetimeRespected` | – |
 | M-09 PGN/FEN | ✅ | `io.Pgn` (Kommentare, Varianten, NAGs, mehrere Partien, Zeilenumbruch 80), FEN import/export, Tests | – |
-| M-10 KI/RL | ⚠️ | `rl.Trainer`: Selbstspiel, Training, Persistenz (`.snn`), Laden per `EvalFile`, reproduzierbar (Seed), Test End-to-End | **Stärkegewinn noch nicht nachgewiesen**: kurze Testläufe (3 × 24 Partien) – Gating hat die Kandidaten korrekt verworfen. |
+| M-10 KI/RL | ⚠️ | `rl.Trainer`: Selbstspiel, Training, Persistenz (`.snn`), Laden per `EvalFile`, reproduzierbar (Seed), Test End-to-End. Version 1.1: begrenzte Netzkorrektur, Aufteilung nach Partien, Early Stopping – Kandidaten jetzt neutral statt −100 bis −700 Elo (Testbericht 8) | **Stärkegewinn noch nicht nachgewiesen**; dafür sind deutlich längere Trainingsläufe nötig. |
 
 ## Sollkriterien
 
@@ -53,7 +53,17 @@ Stand: 09.12.2026. Legende: ✅ erfüllt und getestet · ⚠️ umgesetzt, aber 
 | N-07 Portabilität | ✅/⚠️ | Reines Java 21; Build, 47 Tests, Perft, UCI-Test grün auf Linux, Windows und macOS (CI); deterministischer Single-Thread-Modus getestet. GUI unter Windows/macOS noch nicht manuell geprüft. |
 | N-08 Wartbarkeit | ✅ | Modulare Pakete, 47 JUnit-5-Tests, Perft-Regression, GitHub-Actions-CI (3 Betriebssysteme, grün) |
 | N-09 Lizenzen | ⚠️ | Keine Laufzeit-Abhängigkeiten; Syzygy-Dateien nicht ausgeliefert (nur 5 kleine Testtabellen). **Lizenzfrage Syzygy-Prober offen**, siehe [Lizenzhinweise](Lizenzhinweise.md). |
-| N-10 Barrierefreiheit | ✅ | Brett per Tastatur bedienbar, kontrastreiche Themes, Schriftgröße einstellbar |
+| N-10 Barrierefreiheit | ✅ | Brett per Tastatur bedienbar (Feld-Cursor, Pfeiltasten-Navigation), kontrastreiche Themes, Schriftgröße einstellbar |
+
+## Erweiterungen nach Auftraggeber-Wunsch (Version 1.1)
+
+| Wunsch | Umsetzung |
+|---|---|
+| Figurensatz Colin M. L. Burnett, wählbar | Standard-Figurensatz (eigener SVG-Renderer, keine Zusatzbibliothek); Ansicht → Figurensatz |
+| Nach Zeitverlust mit neuer Zeit weiterspielen | Dialog nach Zeitüberschreitung; jederzeit Partie → Bedenkzeit ändern (Strg+T) |
+| Anzeige der Engine-Elo | Unterzeile der Uhr: „Engine · Elo 1800“ bzw. „volle Stärke (2850)“ |
+| Elo-Wertung des Benutzers | `tools.PlayerRating` (Elo-Formel, K = 40/20, Verlauf in `~/.steinitz/elo.csv`), Anzeige an der Uhr, Dialog mit Diagramm |
+| Durch die Züge navigieren | Navigationsleiste unter dem Brett, Pfeiltasten, auch nach Partieende |
 
 ## Abnahmekriterien (7.2)
 

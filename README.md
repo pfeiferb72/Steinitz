@@ -41,7 +41,7 @@ In Arena, Cute Chess, Banksia o. Ä. als UCI-Engine `scripts/steinitz-uci.sh` bz
 | Endspieldatenbank | Syzygy WDL/DTZ bis 7 Steine, memory-mapped, tabellenperfektes Spiel an der Wurzel |
 | Protokoll | UCI über stdin/stdout und TCP (Loopback, LAN nur mit Passwort) |
 | Dateiformate | PGN (Import/Export, Kommentare, Varianten), FEN |
-| Oberfläche | Swing/Java2D: 2D- und 3D-Brett, Drag & Drop, Klick, Tastatur, SAN-Eingabe, Zugliste, Uhren, Undo/Redo, Brett drehen, Analysemodus mit MultiPV und DTZ, Bewertungsgraph, Dunkel/Hell, Deutsch/Englisch |
+| Oberfläche | Swing/Java2D: 2D- und 3D-Brett, Figurensatz Colin M. L. Burnett (wählbar), Drag & Drop, Klick, Tastatur, SAN-Eingabe, Zugliste mit Navigationsleiste, Uhren mit Stärkeanzeige, Bedenkzeit ändern/fortsetzen, eigene Elo-Wertung, Undo/Redo, Analysemodus mit MultiPV und DTZ, Bewertungsgraph, Dunkel/Hell, Deutsch/Englisch |
 | Werkzeuge | Partieanalyse (Fehler-/Blunder-Bericht), Engine-Turnier mit Elo, externe UCI-Engines als Gegner, Benchmark, SMP-Messreihe |
 | KI | Selbstspiel, Training (Adam, Ausgang + Suchbewertung als Bootstrapping-Signal), A/B-Gating, Persistenz, Web-Dashboard |
 

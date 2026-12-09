@@ -20,6 +20,18 @@ import java.util.List;
 abstract class BoardComponent extends JComponent {
     interface MoveListener { void onMove(int from, int to); }
 
+    /** Navigation durch die Partie per Pfeiltasten (wenn der Feld-Cursor nicht aktiv ist). */
+    interface NavigationListener {
+        void back();
+        void forward();
+        void first();
+        void last();
+    }
+
+    private NavigationListener navListener;
+
+    void setNavigationListener(NavigationListener l) { navListener = l; }
+
     protected Board board = new Board();
     protected int lastMove = Move.NONE;
     protected boolean flipped;
@@ -83,14 +95,29 @@ abstract class BoardComponent extends JComponent {
         addMouseWheelListener(ma);
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
+                int code = e.getKeyCode();
+                // Ohne aktiven Feld-Cursor: Pfeiltasten blättern durch die Partie (←/→ Zug, ↑ Anfang, ↓ Ende)
+                if (!showCursor && navListener != null) {
+                    switch (code) {
+                        case KeyEvent.VK_LEFT -> { navListener.back(); e.consume(); return; }
+                        case KeyEvent.VK_RIGHT -> { navListener.forward(); e.consume(); return; }
+                        case KeyEvent.VK_UP -> { navListener.first(); e.consume(); return; }
+                        case KeyEvent.VK_DOWN -> { navListener.last(); e.consume(); return; }
+                        default -> { }
+                    }
+                }
                 int df = 0, dr = 0;
-                switch (e.getKeyCode()) {
+                switch (code) {
                     case KeyEvent.VK_LEFT -> df = -1;
                     case KeyEvent.VK_RIGHT -> df = 1;
                     case KeyEvent.VK_UP -> dr = 1;
                     case KeyEvent.VK_DOWN -> dr = -1;
-                    case KeyEvent.VK_ENTER, KeyEvent.VK_SPACE -> { activateCursor(); return; }
-                    case KeyEvent.VK_ESCAPE -> { clearSelection(); repaint(); return; }
+                    case KeyEvent.VK_ENTER, KeyEvent.VK_SPACE -> {
+                        if (!showCursor) { showCursor = true; repaint(); return; } // Feld-Cursor einschalten
+                        activateCursor();
+                        return;
+                    }
+                    case KeyEvent.VK_ESCAPE -> { clearSelection(); showCursor = false; repaint(); return; }
                     default -> { return; }
                 }
                 if (flipped) { df = -df; dr = -dr; }

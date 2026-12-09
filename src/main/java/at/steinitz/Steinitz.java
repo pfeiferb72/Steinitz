@@ -28,7 +28,7 @@ import java.util.Arrays;
  */
 public final class Steinitz {
     public static final String NAME = "Steinitz";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
     public static final String AUTHOR = "Bernhard Pfeifer";
     public static final String TAGLINE = "Inspired by the first. Built to be the best.";
     public static final String BANNER = "♚ STEINITZ · Austrian Chess Engine · EST. 2026 · AUSTRIA";

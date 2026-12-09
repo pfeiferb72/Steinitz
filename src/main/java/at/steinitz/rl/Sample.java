@@ -11,7 +11,7 @@ import at.steinitz.eval.Network;
 public record Sample(int[] features, int classical, int searchScore, float outcome) {
 
     public static Sample of(Board b, Evaluator classicalEval, int searchScoreWhite, float outcomeWhite) {
-        int[] f = new int[32];
+        int[] f = new int[33];
         int n = Network.features(b, f);
         return new Sample(java.util.Arrays.copyOf(f, n), classicalEval.classicalWhite(b), searchScoreWhite, outcomeWhite);
     }
