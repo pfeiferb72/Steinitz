@@ -40,7 +40,8 @@ In Arena, Cute Chess, Banksia o. Ä. als UCI-Engine `scripts/steinitz-uci.sh` bz
 | Suche | PVS/Alpha-Beta, Iterative Deepening, Aspiration Windows, lock-freie Transpositionstabelle (bis 64 GB), Nullzug, LMR, LMP, Futility, Razoring, IIR, SEE, Killer/History/Countermove, Ruhesuche, MultiPV, Pondern |
 | Parallelität | Lazy SMP, 1–256 Threads, deterministischer Single-Thread-Modus |
 | Bewertung | Klassisch (Tapered Eval) + NNUE-artiges Netz (768→H→1, natives `.snn`-Format) |
-| Spielstärke | `UCI_LimitStrength`/`UCI_Elo` 800–2850 (Knoten-/Tiefenlimit + gewichtete Zugwahl) |
+| Spielstärke | volle Stärke ca. 2600 (Stockfish-11-Skala); `UCI_LimitStrength`/`UCI_Elo` 900–2600, **gegen Stockfish 11 kalibriert** |
+| Bewertung | klassisch, 588 Parameter per Texel-Tuning abgestimmt (+107 Elo), Suche mit singulärer Erweiterung und Fortsetzungs-History (+53 Elo) |
 | Eröffnungsbuch | Polyglot `.bin` (memory-mapped, gewichtete Zufallsauswahl); Anzeige der Eröffnung mit ECO-Code und Namen (ca. 3 400 Varianten) |
 | Endspieldatenbank | Syzygy WDL/DTZ bis 7 Steine, memory-mapped, tabellenperfektes Spiel an der Wurzel |
 | Protokoll | UCI über stdin/stdout und TCP (Loopback, LAN nur mit Passwort) |

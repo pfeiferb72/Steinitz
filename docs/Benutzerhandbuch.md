@@ -1,4 +1,4 @@
-# Benutzerhandbuch – STEINITZ 1.3.0
+# Benutzerhandbuch – STEINITZ 1.4.0
 
 [![HNP DataTech Consulting GmbH](img/hnp-logo.png)](https://hnp-datatech.at)
 
@@ -15,7 +15,7 @@ Empfehlung: mindestens 4 GB RAM; für große Hash-Tabellen `java -Xmx8g -jar ste
 ## 2. Oberfläche
 
 - **Neue Partie** (Strg+N): Modus (Mensch–Engine, Engine–Engine, Mensch–Mensch), eigene Farbe, Zeitkontrolle
-  (Festzeit + Inkrement, Zeit pro Zug, feste Tiefe, Knotenlimit), Spielstärke je Seite (Elo 800 bis volle Stärke),
+  (Festzeit + Inkrement, Zeit pro Zug, feste Tiefe, Knotenlimit), Spielstärke je Seite (Elo 900 bis volle Stärke 2600, kalibriert – siehe Abschnitt 2c),
   optional eine Startstellung als FEN.
 - **Züge eingeben:** Figur ziehen (Drag & Drop), nacheinander Figur und Zielfeld anklicken, per Tastatur
   (Pfeiltasten + Leertaste/Enter) oder als Text im Feld unter der Zugliste (`Nf3`, `e2e4`, `O-O`).
@@ -49,11 +49,31 @@ Steinitz führt eine Elo-Zahl für dich, sobald du gegen die Engine spielst.
   Bedenkzeit nicht geändert hast. Die Uhr zeigt jeweils „gewertet“ oder „ungewertet“.
 - **Berechnung:** Startwert 1500. Erwartung E = 1/(1+10^((Engine-Elo − deine Elo)/400)), neue Wertung = alt + K·(Ergebnis − E).
   In den ersten 20 Partien K = 40 (vorläufig, angezeigt mit „?“), danach K = 20.
-- **Gegnerstärke:** die eingestellte Engine-Elo; volle Stärke zählt als 2850.
+- **Gegnerstärke:** die eingestellte Engine-Elo; volle Stärke zählt als 2600.
 - **Verlauf:** Werkzeuge → *Meine Elo-Wertung…* zeigt Diagramm, Tabelle und Bilanz; dort lässt sich die Wertung auch zurücksetzen.
   Gespeichert wird in `~/.steinitz/elo.csv`.
-- **Hinweis:** Die Elo-Skala der Engine ist nicht gegen menschliche Spieler kalibriert. Deine Zahl zeigt daher zuverlässig deinen
-  Fortschritt gegenüber Steinitz, ist aber nicht direkt mit einer FIDE- oder Online-Wertung vergleichbar.
+- **Hinweis:** Die Engine-Stufen sind gegen Stockfish 11 kalibriert (Engine-Skala ähnlich CCRL, Abschnitt 2c). Deine Zahl zeigt
+  zuverlässig deinen Fortschritt; mit einer FIDE- oder Online-Wertung ist sie nur grob vergleichbar.
+
+## 2c. Spielstärke-Stufen (ab Version 1.4)
+
+Die Elo-Einstellung ist **gemessen**: Jede Stufe hat Partien (10 s + 0,1 s) gegen Stockfish 11 mit `UCI_LimitStrength`/`UCI_Elo`
+gespielt; Zwischenwerte werden interpoliert. Bis Version 1.3 war die Skala nur geschätzt – „1500“ spielte damals etwa wie 1260.
+
+| Einstellung (Elo) | interne Stufe | gemessen gegen Stockfish 11 (UCI_Elo) |
+|---|---|---|
+| 900–1000 | −1 … −0,25 | Anfängerbereich, ca. 950 (Kette über Stufe 0) |
+| 1270 | 0 | 1286 ± 91 (60 Partien gegen SF 1350) |
+| 1450 | 0,3 | 1451 ± 94 (gegen SF 1350) |
+| 1770 | 0,5 | 1770 ± 90 (gegen SF 1700) |
+| 2120 | 0,7 | 2117 ± 83 (gegen SF 2100) |
+| 2400 | 0,8 | 2460 ± 116 (gegen SF 2200) |
+| 2550 | 0,9 | 2527 ± 88 (gegen SF 2400) |
+| 2600 = volle Stärke | 1 | 2527 ± 86 (gegen SF 2400), 2708 ± 67 (gegen SF 2850) |
+
+So wird geschwächt: In den unteren Stufen rechnet die Engine nur wenige Knoten bzw. Halbzüge tief und wählt zufällig unter den
+besten Kandidaten (umso breiter, je schwächer), dadurch übersieht sie vor allem tiefere Taktik statt grundlos Figuren einzustellen.
+Ab Stufe 0,8 wird nur noch das Knotenbudget begrenzt. Die Messungen haben je ± 80–120 Elo Unsicherheit (95 %).
 
 ## 2b. Training
 
@@ -127,7 +147,7 @@ UCI-Optionen:
 | OwnBook / BookFile | true / leer | Polyglot-Buch |
 | SyzygyPath / SyzygyProbeDepth | leer / 1 | Endspieldatenbank |
 | EvalFile / EvalFileWeight | leer / 100 | Netzdatei (`.snn`) und Gewicht in % |
-| UCI_LimitStrength / UCI_Elo | false / 2850 | Spielstärke begrenzen (800–2850) |
+| UCI_LimitStrength / UCI_Elo | false / 2600 | Spielstärke begrenzen (900–2600, kalibriert) |
 | Move Overhead | 30 | Sicherheitspuffer je Zug in ms |
 | Clear Hash | – | Hash-Tabelle leeren |
 
@@ -146,6 +166,7 @@ java -jar steinitz.jar --train --out training --generations 20 --games 256 --nod
 ```
 
 Schutzmechanismen (seit Version 1.1):
+- **Ab Version 1.4** wurde die klassische Bewertung neu abgestimmt. Ein früher trainiertes Netz ist eine Korrektur zur *alten* Bewertung und sollte neu trainiert (oder abgeschaltet) werden.
 - Das Netz darf die klassische Bewertung nur um höchstens ±50 Centipawns korrigieren (`--max-correction`).
 - Training und Prüfung werden **nach Partien** getrennt; das Training stoppt, sobald der Prüffehler nicht mehr sinkt
   (Early Stopping). Findet das Netz nichts Verallgemeinerbares, bleibt seine Korrektur nahe 0.

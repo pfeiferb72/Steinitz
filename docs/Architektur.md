@@ -67,7 +67,19 @@ String best = Move.uci(r.bestMove());
 - **Ruhesuche:** Schläge/Umwandlungen nach MVV-LVA, Delta- und SEE-Pruning, im Schach alle Ausweichzüge.
 - **Endspieldatenbank:** WDL-Abfrage im Baum (nach Schlag/Bauernzug, ohne Rochaderechte), an der Wurzel DTZ-basierte Zugwahl unter Beachtung der 50-Züge-Regel.
 - **Zeitmanagement:** weiches Limit `Zeit/30 + 0,75·Inkrement` (bzw. `movestogo`), hartes Limit ≤ 40 % der Restzeit; Verlängerung bei instabilem besten Zug oder Bewertungsabfall.
-- **Spielstärke-Begrenzung:** Knoten- und Tiefenlimit abhängig von `UCI_Elo`, intern MultiPV 4, Zugwahl per Softmax mit Elo-abhängiger Temperatur und maximalem Verlust.
+- **Erweiterungen und History:** Schach-Erweiterung, singuläre Erweiterung (Hash-Zug mit Ausschluss-Suche bei halber Tiefe, Multi-Cut), Killer, Countermove, History und Fortsetzungs-History (1 und 2 Halbzüge zurück).
+- **Spielstärke-Begrenzung:** `UCI_Elo` → interne Stufe (−1 … 1) über eine gemessene Kalibriertabelle (`Search.SKILL/SKILL_ELO`). Unterhalb 0,8: Knoten- und Tiefenlimit, MultiPV 4 (unter 0: 6), Softmax-Zugwahl mit stufenabhängiger Temperatur und maximalem Verlust; 0,8–0,9: MultiPV 2 ohne Tiefenlimit; ab 0,9 nur Knotenbudget.
+
+## Bewertung und Texel-Tuning
+
+Die klassische Bewertung ist linear in 588 Parametern (je Mittel- und Endspielwert, `eval.EvalParams`), getapert nach Spielphase;
+nur Mop-up und Remis-Skalierung sind nichtlinear. Die Werte stehen in `eval.EvalWeights` und werden mit `tools.Texel` erzeugt:
+
+```
+java -cp steinitz.jar at.steinitz.tools.Texel gen   pos.epd 25000 2500 2          # Stellungen aus Selbstpartien
+java -cp steinitz.jar at.steinitz.tools.Texel label pos.epd lab.epd stockfish 9 2  # Referenzbewertung (beliebige UCI-Engine)
+java -Dtexel.smooth=1e-8 -Dtexel.reg=2e-9 -cp steinitz.jar at.steinitz.tools.Texel tune lab.epd EvalWeights.java 0.75 2000
+```
 
 ## Neuronales Netz und RL
 

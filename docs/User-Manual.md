@@ -1,4 +1,4 @@
-# User manual – STEINITZ 1.3.0
+# User manual – STEINITZ 1.4.0
 
 [![HNP DataTech Consulting GmbH](img/hnp-logo.png)](https://hnp-datatech.at)
 
@@ -52,7 +52,7 @@ Use `steinitz-uci.bat` / `steinitz-uci.sh` as the engine command in Arena, Cute 
 first client line `auth <pw>`).
 
 Options: `Hash`, `Threads`, `MultiPV`, `Ponder`, `OwnBook`, `BookFile`, `SyzygyPath`, `SyzygyProbeDepth`, `EvalFile`,
-`EvalFileWeight`, `UCI_LimitStrength`, `UCI_Elo` (800–2850), `Move Overhead`, `Clear Hash`.
+`EvalFileWeight`, `UCI_LimitStrength`, `UCI_Elo` (900–2600, calibrated against Stockfish 11 – see the German manual, section 2c), `Move Overhead`, `Clear Hash`.
 Extra commands: `d`, `eval`, `perft N`, `bench [depth]`.
 
 ## Reinforcement learning

@@ -24,7 +24,7 @@ public final class Search {
     public static final int TB_WIN = 30000;
     public static final int TB_BOUND = TB_WIN - MAX_PLY;
     public static final int MAX_THREADS = 256;
-    public static final int MIN_ELO = 800, MAX_ELO = 2850;
+    public static final int MIN_ELO = 900, MAX_ELO = 2600;
 
     final Evaluator eval;
     final TranspositionTable tt;
@@ -75,7 +75,10 @@ public final class Search {
     public Tablebase tablebase() { return tablebase; }
     public void setTbProbeDepth(int d) { tbProbeDepth = Math.max(0, d); }
     public void setLimitStrength(boolean v) { limitStrength = v; }
-    public void setElo(int e) { elo = Math.max(MIN_ELO, Math.min(MAX_ELO, e)); }
+    public void setElo(int e) { elo = Math.max(MIN_ELO, Math.min(MAX_ELO, e)); skillOverride = Double.NaN; }
+    private double skillOverride = Double.NaN;
+
+    private double skill() { return Double.isNaN(skillOverride) ? skillForElo(elo) : skillOverride; }
     public void setMoveOverhead(long ms) { moveOverhead = Math.max(0, ms); }
     public void setSeed(long seed) { random.setSeed(seed); }
 
@@ -230,10 +233,17 @@ public final class Search {
 
         boolean weaken = limitStrength && elo < MAX_ELO && !limits.infinite;
         if (weaken) {
-            effectiveMultiPv = Math.min(4, rootMoves.length);
-            long cap = (long) (60 * Math.pow(2, (elo - MIN_ELO) / 190.0));
+            double sk = skill();
+            // Knotenbudget wächst exponentiell mit der Stufe; ganz oben normale Suche (beste Variante)
+            double posSk = Math.max(0, sk);
+            long cap = (long) (50 * Math.pow(2, posSk * 14));
             nodeLimit = nodeLimit > 0 ? Math.min(nodeLimit, cap) : cap;
-            maxDepth = Math.min(maxDepth, 1 + (elo - MIN_ELO) / 120);
+            if (sk >= TOP_SKILL) {
+                effectiveMultiPv = 1;
+            } else {
+                effectiveMultiPv = Math.min(sk < 0 ? 6 : sk >= 0.8 ? 2 : 4, rootMoves.length);
+                if (sk < 0.8) maxDepth = Math.min(maxDepth, 1 + (int) Math.round(posSk * 12));
+            }
         }
 
         tt.newSearch();
@@ -275,7 +285,7 @@ public final class Search {
             }
         }
         int best = bestRm.move;
-        if (weaken) best = pickWeakened(rms);
+        if (weaken && skill() < TOP_SKILL) best = pickWeakened(rms);
         int ponder = Move.NONE;
         int[] pv = bestRm.move == best ? bestRm.pv : new int[]{best};
         if (pv.length > 1) ponder = pv[1];
@@ -302,12 +312,37 @@ public final class Search {
         return Move.NONE;
     }
 
+    /**
+     * Kalibrierung: interne Stärkestufe (0–1) → gemessene Elo (Partien gegen Stockfish 11 mit UCI_Elo,
+     * CCRL-ähnliche Skala, siehe docs/Testbericht.md). Zwischenwerte werden linear interpoliert.
+     */
+    static final double TOP_SKILL = 0.9;
+    static final double[] SKILL = {-1.0, -0.5, -0.25, 0.0, 0.15, 0.3, 0.5, 0.7, 0.8, 0.9, 1.0};
+    static final double[] SKILL_ELO = {MIN_ELO, 950, 1000, 1270, 1320, 1450, 1770, 2120, 2400, 2550, MAX_ELO};
+
+    /** Interne Stärkestufe für eine gewünschte Elo-Zahl. */
+    public static double skillForElo(int elo) {
+        if (elo <= SKILL_ELO[0]) return SKILL[0];
+        for (int i = 1; i < SKILL.length; i++)
+            if (elo <= SKILL_ELO[i])
+                return SKILL[i - 1] + (SKILL[i] - SKILL[i - 1]) * (elo - SKILL_ELO[i - 1]) / (SKILL_ELO[i] - SKILL_ELO[i - 1]);
+        return 1.0;
+    }
+
+    /** Nur für Kalibrierung: interne Stufe direkt setzen (−1 … 1). */
+    public void setSkill(double skill) {
+        elo = MIN_ELO;
+        skillOverride = skill;
+    }
+
     /** Bewusst schwächere Zugwahl: gewichtete Zufallsauswahl aus den MultiPV-Kandidaten. */
     private int pickWeakened(RootMove[] rms) {
         int k = Math.min(effectiveMultiPv, rms.length);
         int bestScore = rms[0].score;
-        double temp = 10 + (MAX_ELO - elo) / 6.0;          // Centipawn-Temperatur
-        double margin = 30 + (MAX_ELO - elo) / 2.0;          // max. erlaubter Verlust
+        double sk = skill();
+        // Stufen unter 0: minimale Suche, zusätzlich mehr Zufall (Anfängerbereich)
+        double temp = sk >= 0 ? 6 + (1 - sk) * 90 : 96 - sk * 200;      // Centipawn-Temperatur
+        double margin = sk >= 0 ? 30 + (1 - sk) * 300 : 330 - sk * 600; // max. erlaubter Verlust
         double[] w = new double[k];
         double sum = 0;
         for (int i = 0; i < k; i++) {

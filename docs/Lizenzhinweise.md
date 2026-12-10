@@ -2,6 +2,7 @@
 
 **Urheber:** © 2026 Bernhard Pfeifer, HNP DataTech Consulting GmbH – Software by Bernhard Pfeifer.
 Das Logo von HNP DataTech Consulting GmbH (`gui/img/hnp-logo*.png`) ist Eigentum der Firma und nicht Teil einer Open-Source-Lizenz.
+Stockfish 11 (GPL-3.0) wurde nur als externes Werkzeug benutzt (Bewertung der Trainingsstellungen, Kalibrierung der Elo-Stufen) und ist nicht Teil von Steinitz.
 Das Copyright gilt für den eigenen Code von Steinitz; die unten genannten Bestandteile Dritter behalten ihre Lizenzen.
 
 Steinitz hat **keine Laufzeit-Abhängigkeiten** außer dem JDK 21. Für Tests wird JUnit 5 (EPL-2.0) verwendet.

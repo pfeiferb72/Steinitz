@@ -31,7 +31,7 @@ import java.util.Arrays;
  */
 public final class Steinitz {
     public static final String NAME = "Steinitz";
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.4.0";
     public static final String AUTHOR = "Bernhard Pfeifer";
     public static final String COMPANY = "HNP DataTech Consulting GmbH";
     public static final String WEBSITE = "https://hnp-datatech.at";

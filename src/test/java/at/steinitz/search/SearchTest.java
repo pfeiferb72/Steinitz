@@ -124,6 +124,53 @@ class SearchTest {
     }
 
     @Test
+    void strengthCalibrationMonotonic() {
+        double prev = -2;
+        for (int elo = Search.MIN_ELO; elo <= Search.MAX_ELO; elo += 25) {
+            double sk = Search.skillForElo(elo);
+            assertTrue(sk >= prev, "Stufe fällt bei Elo " + elo);
+            prev = sk;
+        }
+        assertEquals(-1.0, Search.skillForElo(Search.MIN_ELO), 1e-9);
+        assertEquals(1.0, Search.skillForElo(Search.MAX_ELO), 1e-9);
+        // gemessene Stützstellen: 1450 ↔ 0,3 und 1770 ↔ 0,5
+        assertEquals(0.3, Search.skillForElo(1450), 1e-9);
+        assertEquals(0.5, Search.skillForElo(1770), 1e-9);
+    }
+
+    @Test
+    void tunedEvalIsSymmetric() {
+        at.steinitz.eval.Evaluator e = new at.steinitz.eval.Evaluator();
+        String[] fens = {"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+                "2r3k1/pp3ppp/4p3/3pP3/3P4/P4N2/1P3PPP/2R3K1 w - - 0 1"};
+        for (String fen : fens) {
+            Board b = new Board(fen);
+            Board m = new Board(mirror(fen));
+            assertEquals(e.classicalWhite(b), -e.classicalWhite(m), fen); // ohne Plugins (Test-Plugin ist asymmetrisch)
+        }
+    }
+
+    /** Farbvertauschte Stellung (Brett gespiegelt, Seite am Zug getauscht). */
+    private static String mirror(String fen) {
+        String[] p = fen.split(" ");
+        String[] ranks = p[0].split("/");
+        StringBuilder sb = new StringBuilder();
+        for (int i = ranks.length - 1; i >= 0; i--) {
+            for (char c : ranks[i].toCharArray()) sb.append(Character.isLetter(c) ? (Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c)) : c);
+            if (i > 0) sb.append('/');
+        }
+        String side = p[1].equals("w") ? "b" : "w";
+        String castle = p[2].equals("-") ? "-" : new StringBuilder(swapCase(p[2])).toString();
+        return sb + " " + side + " " + castle + " - " + p[4] + " " + p[5];
+    }
+
+    private static String swapCase(String s) {
+        StringBuilder r = new StringBuilder();
+        for (char c : s.toCharArray()) r.append(Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c));
+        return r.toString();
+    }
+
+    @Test
     void seeBasics() {
         Board b = new Board("1k1r4/1pp4p/p7/4p3/8/P5P1/1PP4P/2K1R3 w - - 0 1");
         assertEquals(100, See.see(b, b.parseUci("e1e5")));

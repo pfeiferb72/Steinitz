@@ -24,7 +24,7 @@ Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ um
 |---|---|---|---|
 | S-01 Analyse-UCI | ✅ | `go infinite`, `MultiPV`, `Hash`, `Threads`, `Ponder`/`ponderhit`, `searchmoves`, `mate` | – |
 | S-02 NN-Bewertung | ⚠️ | Hybrid: klassische Tapered Eval + Netz 768→H→1, Gewicht einstellbar | **Reines Java statt ONNX Runtime/DJL**; keine inkrementellen NNUE-Akkumulatoren (Netz wird je Stellung voll berechnet). |
-| S-03 Spielstärke | ⚠️ | `UCI_LimitStrength`/`UCI_Elo` 800–2850 | Elo-Skala **nicht kalibriert** gegen bewertete Gegner. |
+| S-03 Spielstärke | ✅ | `UCI_LimitStrength`/`UCI_Elo` 900–2600, ab 1.4 gegen Stockfish 11 (UCI_Elo) kalibriert, Messwerte im Testbericht | Unsicherheit je Stufe ± 80–120 Elo; Engine-Skala, nicht FIDE. |
 | S-04 3D-Ansicht | ✅ | `gui.Board3D` (eigene Projektion, Beleuchtung, drehen/zoomen, Zugeingabe per Klick/Tastatur) | Figuren als einfache Rotationskörper. |
 | S-05 RL-Pipeline | ⚠️ | RL-Feintuning der Bewertung (Ausgang + Suchbewertung als Bootstrapping-Signal), A/B-Gating, Web-Dashboard (`--dashboard`, nur 127.0.0.1), GUI-Dialog | AlphaZero-Variante (MCTS + Policy-Kopf) **nicht umgesetzt** (laut Pflichtenheft optional). |
 | S-06 Turniermodus | ✅ | `tools.Tournament`/`Match` (CLI + GUI): Rundenturnier, Kreuztabelle, Elo (ML-Schätzung), 95-%-Intervall, LOS, SPRT; externe UCI-Engines | „SRS“ nicht separat implementiert (Elo-Fit statt SRS). |
@@ -61,7 +61,7 @@ Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ um
 |---|---|
 | Figurensatz Colin M. L. Burnett, wählbar | Standard-Figurensatz (eigener SVG-Renderer, keine Zusatzbibliothek); Ansicht → Figurensatz |
 | Nach Zeitverlust mit neuer Zeit weiterspielen | Dialog nach Zeitüberschreitung; jederzeit Partie → Bedenkzeit ändern (Strg+T) |
-| Anzeige der Engine-Elo | Unterzeile der Uhr: „Engine · Elo 1800“ bzw. „volle Stärke (2850)“ |
+| Anzeige der Engine-Elo | Unterzeile der Uhr: „Engine · Elo 1800“ bzw. „volle Stärke (2600)“ |
 | Elo-Wertung des Benutzers | `tools.PlayerRating` (Elo-Formel, K = 40/20, Verlauf in `~/.steinitz/elo.csv`), Anzeige an der Uhr, Dialog mit Diagramm |
 | Durch die Züge navigieren | Navigationsleiste unter dem Brett, Pfeiltasten, auch nach Partieende |
 | Name der Eröffnung beim Buchspiel | ECO-Klassifikation (`io.Eco`, lichess-Daten CC0) über der Zugliste, Buchzüge markiert, PGN-Tags ECO/Opening, UCI-Meldung |
@@ -73,6 +73,13 @@ Stand: 09.12.2026 (Version 1.1). Legende: ✅ erfüllt und getestet · ⚠️ um
 | Menü für Eröffnungstraining | `tools.OpeningDrill` + Training → Eröffnungstraining: ECO-Linie suchen/zufällig, Abfragen (falsche Züge abgelehnt, Fehler/Hinweise gezählt) oder Vorführen, danach gegen Engine weiterspielen |
 | Menü für Endspieltraining | `tools.EndgameTrainer`: 10 Aufgaben, Zufallsstellungen (mit Syzygy garantiert gewonnen/remis und nicht trivial), Zugprüfung per Tabelle, DTZ-Anzeige, Erfolgszähler |
 | Engine nutzt die Bedenkzeit des Menschen | Pondern in der GUI (Ergebnisse in der Hash-Tabelle), abschaltbar, bei begrenzter Stärke aus |
+
+### Version 1.4
+
+| Wunsch | Umsetzung |
+|---|---|
+| Elo-Stufen sollen der eingestellten Stärke entsprechen | Kalibrierung aller Stufen gegen Stockfish 11 (`UCI_Elo`), natürlichere Schwächung (weniger Rechentiefe statt grober Zufallsfehler) |
+| Programm generell stärker | Texel-Tuning der Bewertung (588 Parameter, neue Terme: Drohungen, hängende Figuren, Vorposten, sichere Schachs, Königslinie, Raum u. a.): **+107 Elo**; Suche: singuläre Erweiterung, Fortsetzungs-History: **+53 Elo**; zusammen **+160 ± 45 Elo** gegen 1.3 |
 
 ## Abnahmekriterien (7.2)
 

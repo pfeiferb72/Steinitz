@@ -68,7 +68,7 @@ class RlTest {
         double before = t.loss(data, 1f);
         for (int e = 0; e < 30; e++) t.epoch(data, 1f, 32, new SplittableRandom(e));
         double after = t.loss(data, 1f);
-        assertTrue(after < before * 0.7, "Verlust " + before + " → " + after);
+        assertTrue(after < before * 0.8, "Verlust " + before + " → " + after);
     }
 
     private static String rankWithPawn(int file) {

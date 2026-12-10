@@ -48,6 +48,11 @@ final class Worker {
     private final int[][] scoreBuf = new int[MAX_PLY + 2][256];
     private final int[][] quietBuf = new int[MAX_PLY + 2][256];
     private final int[] evalStack = new int[MAX_PLY + 2];
+    // Fortsetzungs-History: [vorige Figur*64+Zielfeld][Figur*64+Zielfeld]
+    private final short[][] contHist = new short[12 * 64][12 * 64];
+    private final int[] stackPiece = new int[MAX_PLY + 4];
+    private final int[] stackTo = new int[MAX_PLY + 4];
+    private final int[] excluded = new int[MAX_PLY + 2];
 
     Worker(Search s, int id) {
         this.s = s;
@@ -66,6 +71,9 @@ final class Worker {
         for (int i = 0; i < moves.length; i++) rootMoves[i] = new RootMove(moves[i]);
         for (int[] k : killers) Arrays.fill(k, 0);
         for (int[] h : history) for (int i = 0; i < 64; i++) h[i] /= 2;
+        for (short[] h : contHist) for (int i = 0; i < h.length; i++) h[i] /= 2;
+        Arrays.fill(excluded, Move.NONE);
+        Arrays.fill(stackPiece, NONE);
         listener = null;
     }
 
@@ -145,6 +153,8 @@ final class Worker {
             RootMove rm = rootMoves[i];
             int m = rm.move;
             boolean quiet = !board.isCapture(m) && !Move.isPromo(m);
+            stackPiece[0] = board.mailbox[Move.from(m)];
+            stackTo[0] = Move.to(m);
             board.makeMove(m);
             nodes++;
             boolean givesCheck = board.inCheck();
@@ -203,7 +213,9 @@ final class Worker {
 
         boolean inCheck = board.inCheck();
         long hash = board.hash;
-        long tte = s.tt.probe(hash);
+        int excludedMove = excluded[ply];
+        boolean singularSearch = excludedMove != Move.NONE;
+        long tte = singularSearch ? 0 : s.tt.probe(hash);
         int ttMove = tte != 0 ? TranspositionTable.move(tte) : Move.NONE;
         int ttScore = tte != 0 ? fromTt(TranspositionTable.score(tte), ply) : 0;
         if (tte != 0 && !pvNode && TranspositionTable.depth(tte) >= depth && board.halfmove < 90) {
@@ -214,7 +226,7 @@ final class Worker {
 
         // Endspieldatenbank (WDL)
         Tablebase tb = s.tablebase;
-        if (tb != null && board.castling == 0 && board.halfmove == 0 && depth >= s.tbProbeDepth
+        if (tb != null && !singularSearch && board.castling == 0 && board.halfmove == 0 && depth >= s.tbProbeDepth
                 && board.pieceCount() <= tb.maxPieces()) {
             int wdl = tb.probeWdl(board);
             if (wdl != Tablebase.FAIL) {
@@ -244,7 +256,7 @@ final class Worker {
         boolean mateThreat = false;
         boolean improving = !inCheck && ply >= 2 && evalStack[ply - 2] != -INF && staticEval > evalStack[ply - 2];
 
-        if (!inCheck && !pvNode) {
+        if (!inCheck && !pvNode && !singularSearch) {
             // Reverse Futility Pruning
             if (depth <= 6 && evalAdj - 90 * (depth - (improving ? 1 : 0)) >= beta && Math.abs(beta) < TB_BOUND)
                 return evalAdj;
@@ -257,6 +269,7 @@ final class Worker {
             if (depth >= 3 && evalAdj >= beta && hasNonPawn(board.side) && board.lastMove() != Move.NONE
                     && beta > -TB_BOUND) {
                 int r = 3 + depth / 4 + Math.min(3, (evalAdj - beta) / 200);
+                stackPiece[ply] = NONE;
                 board.makeNullMove();
                 int v = -search(-beta, -beta + 1, depth - r, ply + 1, false, !cutNode);
                 board.unmakeNullMove();
@@ -268,6 +281,21 @@ final class Worker {
 
         // Internal Iterative Reduction
         if (ttMove == Move.NONE && depth >= 4 && (pvNode || cutNode)) depth--;
+
+        // Singuläre Erweiterung: ist der Hash-Zug deutlich besser als alle anderen, wird er tiefer gerechnet
+        int singularExt = 0;
+        if (depth >= 8 && ply > 0 && !singularSearch && ttMove != Move.NONE && tte != 0
+                && (bound(tte) == BOUND_LOWER || bound(tte) == BOUND_EXACT)
+                && TranspositionTable.depth(tte) >= depth - 3 && Math.abs(ttScore) < TB_BOUND && board.isLegal(ttMove)) {
+            int singularBeta = ttScore - 2 * depth;
+            excluded[ply] = ttMove;
+            int v = search(singularBeta - 1, singularBeta, (depth - 1) / 2, ply, false, cutNode);
+            excluded[ply] = Move.NONE;
+            if (aborted()) return 0;
+            if (v < singularBeta) singularExt = 1;
+            else if (singularBeta >= beta) return singularBeta; // Multi-Cut
+            pvLen[ply] = ply;
+        }
 
         int[] moves = moveBuf[ply];
         int[] scores = scoreBuf[ply];
@@ -284,6 +312,7 @@ final class Worker {
         for (int i = 0; i < n; i++) {
             pickBest(moves, scores, i, n);
             int m = moves[i];
+            if (m == excludedMove) continue;
             boolean capture = board.isCapture(m);
             boolean promo = Move.isPromo(m);
             boolean quiet = !capture && !promo;
@@ -300,6 +329,8 @@ final class Worker {
                 }
             }
 
+            stackPiece[ply] = moved;
+            stackTo[ply] = Move.to(m);
             board.makeMove(m);
             boolean givesCheck = board.inCheck();
             // Schachgebende Züge werden nie beschnitten (sonst gehen stille Mattzüge verloren)
@@ -307,7 +338,7 @@ final class Worker {
                 board.unmakeMove();
                 continue;
             }
-            int ext = givesCheck && ply < 2 * rootDepth ? 1 : 0;
+            int ext = m == ttMove && singularExt > 0 ? 1 : givesCheck && ply < 2 * rootDepth ? 1 : 0;
             int newDepth = depth - 1 + ext;
             int score;
             if (searched == 0) {
@@ -322,7 +353,7 @@ final class Worker {
                     if (givesCheck || inCheck) r--;
                     if (isKiller) r--;
                     if (mateThreat) r -= 2;
-                    if (quiet) r -= history[moved][Move.to(m)] / 6000;
+                    if (quiet) r -= (history[moved][Move.to(m)] + contScore(ply, moved, Move.to(m))) / 8000;
                     r = Math.max(0, Math.min(r, newDepth - 1));
                 }
                 score = -search(-alpha - 1, -alpha, newDepth - r, ply + 1, false, true);
@@ -354,9 +385,12 @@ final class Worker {
                             }
                             int bonus = Math.min(1600, depth * depth * 16);
                             updateHistory(moved, Move.to(m), bonus);
+                            updateCont(ply, moved, Move.to(m), bonus);
                             for (int q = 0; q < quiets; q++) {
                                 int qm = quietMoves[q];
-                                updateHistory(board.mailbox[Move.from(qm)], Move.to(qm), -bonus);
+                                int qp = board.mailbox[Move.from(qm)];
+                                updateHistory(qp, Move.to(qm), -bonus);
+                                updateCont(ply, qp, Move.to(qm), -bonus);
                             }
                             if (prevMove != Move.NONE) {
                                 int pp = board.mailbox[Move.to(prevMove)];
@@ -372,7 +406,7 @@ final class Worker {
         if (searched == 0) return alpha; // alle Züge beschnitten (kommt praktisch nicht vor)
 
         int bnd = bestScore >= beta ? BOUND_LOWER : (bestScore > origAlpha ? BOUND_EXACT : BOUND_UPPER);
-        s.tt.store(hash, bestMove, toTt(bestScore, ply), depth, bnd, inCheck ? -4096 : staticEval);
+        if (!singularSearch) s.tt.store(hash, bestMove, toTt(bestScore, ply), depth, bnd, inCheck ? -4096 : staticEval);
         return bestScore;
     }
 
@@ -464,6 +498,32 @@ final class Worker {
         history[piece][to] = h + bonus - h * Math.abs(bonus) / 16384;
     }
 
+    private short[] contTable(int ply, int back) {
+        int p = ply - back;
+        if (p < 0 || stackPiece[p] == NONE) return null;
+        return contHist[stackPiece[p] * 64 + stackTo[p]];
+    }
+
+    private int contScore(int ply, int piece, int to) {
+        if (piece == NONE) return 0;
+        int idx = piece * 64 + to, v = 0;
+        short[] c1 = contTable(ply, 1), c2 = contTable(ply, 2);
+        if (c1 != null) v += c1[idx];
+        if (c2 != null) v += c2[idx];
+        return v;
+    }
+
+    private void updateCont(int ply, int piece, int to, int bonus) {
+        if (piece == NONE) return;
+        int idx = piece * 64 + to;
+        for (int back = 1; back <= 2; back++) {
+            short[] c = contTable(ply, back);
+            if (c == null) continue;
+            int h = c[idx];
+            c[idx] = (short) (h + bonus - h * Math.abs(bonus) / 16384);
+        }
+    }
+
     private void scoreMoves(int[] moves, int[] scores, int n, int ttMove, int ply) {
         int prev = board.lastMove();
         int counter = Move.NONE;
@@ -486,7 +546,10 @@ final class Worker {
             } else if (m == killers[ply][0]) sc = 900_000;
             else if (m == killers[ply][1]) sc = 800_000;
             else if (m == counter) sc = 700_000;
-            else sc = history[board.mailbox[Move.from(m)]][Move.to(m)];
+            else {
+                int pc = board.mailbox[Move.from(m)];
+                sc = history[pc][Move.to(m)] + contScore(ply, pc, Move.to(m));
+            }
             scores[i] = sc;
         }
     }

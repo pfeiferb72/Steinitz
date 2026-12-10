@@ -1,4 +1,4 @@
-# Testbericht – STEINITZ 1.1.0
+# Testbericht – STEINITZ 1.4.0
 
 Datum: 09.12.2026 · Umgebung: Linux-VM, **2 CPU-Kerne**, 7 GB RAM, OpenJDK 21.0.13.
 Die Tests liefen zweifach: lokal mit einem API-kompatiblen Runner (Maven Central war in der Entwicklungsumgebung gesperrt)
@@ -136,7 +136,42 @@ Durchsatz: ca. 0,37–0,50 Mio. Knoten/s je Thread (`--bench 10`: 374 850 Knoten
 ## 7. Turnier und Spielstärke-Begrenzung
 
 Rundenturnier (je 8 Partien, 50 ms/Zug, 2 parallel): Steinitz (volle Stärke) 16/16 gegen Steinitz-Elo-2000 und -1400;
-Elo-2000 gegen Elo-1400 8/8. Die Stärkeregelung wirkt in der richtigen Richtung, die Elo-Skala ist **nicht kalibriert**.
+Elo-2000 gegen Elo-1400 8/8. Bis 1.3 war die Elo-Skala nicht kalibriert; Kalibrierung ab 1.4 siehe Abschnitt 10.
+
+## 10. Spielstärke (Version 1.4)
+
+Referenz: **Stockfish 11** (klassische Bewertung, aus dem Quellcode gebaut), dessen `UCI_Elo` auf die CCRL-Skala geeicht ist.
+Stockfish wird nur als externes Messwerkzeug und als Lehrer für die Trainingsdaten verwendet, nicht mitgeliefert.
+Bedenkzeit 10 s + 0,1 s (A/B-Tests 8 s + 0,08 s), 1 Thread, 40 Eröffnungen mit Farbwechsel, 2 Partien parallel.
+
+**Ausgangslage 1.3:** volle Stärke 2674 ± 94 (gegen SF 2850) bzw. 2359 ± 83 (gegen SF 2400); Einstellung „1500“ spielte
+wie ca. 1260 (−241 gegen SF 1500, 20 Partien). Der Eindruck des Auftraggebers, die Stufen seien zu schwach, war richtig.
+
+**Verbesserungen (A/B, 200 Partien je Test):**
+
+| Test | Ergebnis | Elo |
+|---|---|---|
+| 1.4 gegen 1.3 | +119 =48 −33 (71,5 %) | **+160 ± 45** |
+| 1.4 gegen 1.4 mit alter Suche | +63 =104 −33 (57,5 %) | **+53 ± 33** (Anteil der Suche) |
+
+- *Bewertung:* 588 Parameter (Material, Figurentabellen, Mobilitätstabellen, Freibauern, Königssicherheit, Drohungen,
+  hängende Figuren, Vorposten, sichere Schachs, Raum …) mit Texel-Tuning abgestimmt: 395 000 ruhige Stellungen aus
+  Selbstpartien, Zielwert 0,75 · σ(Stockfish-11-Bewertung, Tiefe 9) + 0,25 · Partieergebnis, Adam, Glättung der Tabellen.
+  Validierungsfehler 0,0292 → 0,0233.
+- *Suche:* singuläre Erweiterung (mit Multi-Cut) und Fortsetzungs-History (1 und 2 Halbzüge zurück) für Zugsortierung und LMR.
+
+**Kalibrierung der Stufen** (je 60 Partien):
+
+| Einstellung (Elo) | interne Stufe | gemessen gegen Stockfish 11 (UCI_Elo) |
+|---|---|---|
+| 900–1000 | −1 … −0,25 | Anfängerbereich, ca. 950 (Kette über Stufe 0) |
+| 1270 | 0 | 1286 ± 91 (60 Partien gegen SF 1350) |
+| 1450 | 0,3 | 1451 ± 94 (gegen SF 1350) |
+| 1770 | 0,5 | 1770 ± 90 (gegen SF 1700) |
+| 2120 | 0,7 | 2117 ± 83 (gegen SF 2100) |
+| 2400 | 0,8 | 2460 ± 116 (gegen SF 2200) |
+| 2550 | 0,9 | 2527 ± 88 (gegen SF 2400) |
+| 2600 = volle Stärke | 1 | 2527 ± 86 (gegen SF 2400), 2708 ± 67 (gegen SF 2850) |
 
 ## 8. Reinforcement Learning
 
