@@ -1,4 +1,4 @@
-# Testbericht – STEINITZ 1.4.0
+# Testbericht – STEINITZ 1.4.1
 
 Datum: 09.12.2026 · Umgebung: Linux-VM, **2 CPU-Kerne**, 7 GB RAM, OpenJDK 21.0.13.
 Die Tests liefen zweifach: lokal mit einem API-kompatiblen Runner (Maven Central war in der Entwicklungsumgebung gesperrt)
@@ -159,6 +159,18 @@ wie ca. 1260 (−241 gegen SF 1500, 20 Partien). Der Eindruck des Auftraggebers,
   Selbstpartien, Zielwert 0,75 · σ(Stockfish-11-Bewertung, Tiefe 9) + 0,25 · Partieergebnis, Adam, Glättung der Tabellen.
   Validierungsfehler 0,0292 → 0,0233.
 - *Suche:* singuläre Erweiterung (mit Multi-Cut) und Fortsetzungs-History (1 und 2 Halbzüge zurück) für Zugsortierung und LMR.
+
+**Rochade (1.4.1):** Rückmeldung des Auftraggebers „rochiert nicht mehr so gerne“. Befund: getunte Königstabelle e1 (+29) > g1 (+24).
+Korrektur: Königstabelle im Mittelspiel handgesetzt, übrige Parameter neu getunt (Validierungsfehler 0,02325 statt 0,02330).
+Selbstpartien aus 40 Eröffnungen (Anteil der Seiten, die in den ersten 30 Zügen rochieren / bis Zug 10):
+
+| Stufe | 1.3 | 1.4.0 | 1.4.1 |
+|---|---|---|---|
+| volle Stärke (20 000 Knoten/Zug) | 71 % / 44 % | 85 % / 61 % | 88 % / 61 % |
+| Elo 1800 | – | 64 % / 31 % | 77 % / 44 % |
+| Elo 1500 | – | 50 % / 19 % | 51 % / 28 % |
+
+Spielstärke 1.4.1 gegen 1.4.0: +47 =100 −53 in 200 Partien (48,5 %, −10 ± 34 Elo) – kein messbarer Unterschied.
 
 **Kalibrierung der Stufen** (je 60 Partien):
 

@@ -1,4 +1,4 @@
-# User manual – STEINITZ 1.4.0
+# User manual – STEINITZ 1.4.1
 
 [![HNP DataTech Consulting GmbH](img/hnp-logo.png)](https://hnp-datatech.at)
 

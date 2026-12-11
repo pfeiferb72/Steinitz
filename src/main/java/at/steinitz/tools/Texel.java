@@ -204,8 +204,16 @@ public final class Texel {
         double lr = Double.parseDouble(System.getProperty("texel.lr", "1.0")), b1 = 0.9, b2 = 0.999,
                 reg = Double.parseDouble(System.getProperty("texel.reg", "2e-8"));
         double[] m1 = new double[2 * n], v1 = new double[2 * n];
-        boolean[] fixed = new boolean[n];
+        boolean[] fixed = new boolean[n], fixedMg = new boolean[n];
         fixed[EvalParams.MATERIAL + 5] = true; // König
+        // Königstabelle im Mittelspiel bleibt handgesetzt: Die Trainingsdaten kennen keine Rochaderechte, getunt
+        // würde e1 fast so gut wie g1 bewertet und die Engine rochiert ungern.
+        if (!Boolean.getBoolean("texel.tuneKingMg"))
+            for (int i = 0; i < 64; i++) {
+                int idx = EvalParams.PST + 5 * 64 + i;
+                mg[idx] = mg0[idx] = KING_MG[i];
+                fixedMg[idx] = true;
+            }
         // Glättung benachbarter Tabelleneinträge (Mobilität, Freibauern, Königsangriff, Bauernschild)
         double smooth = Double.parseDouble(System.getProperty("texel.smooth", "1e-7"));
         int[][] tables = {{EvalParams.MOB_KNIGHT, 9}, {EvalParams.MOB_BISHOP, 14}, {EvalParams.MOB_ROOK, 15},
@@ -222,6 +230,7 @@ public final class Texel {
                 }
             for (int i = 0; i < n; i++) {
                 if (fixed[i]) continue;
+                if (fixedMg[i]) gm[i] = 0;
                 gm[i] += reg * (mg[i] - mg0[i]);
                 ge[i] += reg * (eg[i] - eg0[i]);
                 for (int s = 0; s < 2; s++) {
@@ -242,6 +251,17 @@ public final class Texel {
     }
 
     private static double[] init0(double[] v) { return v; }
+
+    /** Handgesetzte Königstabelle (Mittelspiel, Sicht Weiß, a8 … h1): Rochadefelder deutlich besser als die Mitte. */
+    static final int[] KING_MG = {
+            -30, -40, -40, -50, -50, -40, -40, -30,
+            -30, -40, -40, -50, -50, -40, -40, -30,
+            -30, -40, -40, -50, -50, -40, -40, -30,
+            -30, -40, -40, -50, -50, -40, -40, -30,
+            -20, -30, -30, -40, -40, -30, -30, -20,
+            -10, -20, -20, -20, -20, -20, -20, -10,
+             20,  20,   0,   0,   0,   0,  20,  20,
+             20,  30,  10,   0,   0,  10,  30,  20};
 
     private static double sigmoid(double s, double k) { return 1 / (1 + Math.pow(10, -k * s / 400)); }
 

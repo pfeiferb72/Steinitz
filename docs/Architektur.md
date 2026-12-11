@@ -72,6 +72,10 @@ String best = Move.uci(r.bestMove());
 
 ## Bewertung und Texel-Tuning
 
+Ausnahme seit 1.4.1: Die Königstabelle im Mittelspiel ist **handgesetzt** und wird nicht getunt. Die Trainingsdaten
+enthalten keine Rochaderechte; getunt bewertete sie den König auf e1 etwas besser als auf g1, wodurch die Engine – vor allem
+auf begrenzten Stufen mit wenig Rechentiefe – seltener rochierte.
+
 Die klassische Bewertung ist linear in 588 Parametern (je Mittel- und Endspielwert, `eval.EvalParams`), getapert nach Spielphase;
 nur Mop-up und Remis-Skalierung sind nichtlinear. Die Werte stehen in `eval.EvalWeights` und werden mit `tools.Texel` erzeugt:
 
